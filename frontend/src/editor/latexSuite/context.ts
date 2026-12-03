@@ -5,6 +5,9 @@
  * The scan starts at the closest blank line above the cursor: math cannot contain a paragraph
  * break in LaTeX, so no math region can begin before it. It runs past the cursor until the
  * enclosing math region closes, which gives the bounds that tabout and autofraction use.
+ *
+ * In Markdown only `$…$` and `$$…$$` are math (what the renderer accepts), `%` is plain text,
+ * and code spans and fenced code blocks are code.
  */
 import { EditorState } from '@codemirror/state';
 import { Env } from './config';
@@ -122,7 +125,26 @@ function scanEnd(state: EditorState, pos: number): number {
   return line.to;
 }
 
-export function latexContext(state: EditorState, pos: number): Context {
+/** Whether `pos` is inside a fenced code block (or on a fence line) of a Markdown document. */
+function inMarkdownFence(state: EditorState, pos: number): boolean {
+  const doc = state.doc;
+  const target = doc.lineAt(pos).number;
+  let fence: string | null = null;
+  for (let n = 1; n <= target; n++) {
+    const m = /^ {0,3}(`{3,}|~{3,})/.exec(doc.line(n).text);
+    if (n === target) return fence !== null || m !== null;
+    if (!m) continue;
+    const run = m[1]!;
+    if (fence === null) fence = run;
+    else if (run[0] === fence[0] && run.length >= fence.length) fence = null;
+  }
+  return false;
+}
+
+export function latexContext(state: EditorState, pos: number, markdown = false): Context {
+  if (markdown && inMarkdownFence(state, pos)) {
+    return { pos, text: false, inlineMath: false, blockMath: false, textEnv: false, code: true, bounds: null, braces: [], envs: [] };
+  }
   const start = scanStart(state, pos);
   const end = scanEnd(state, pos);
   const s = state.sliceDoc(start, end);
@@ -173,7 +195,22 @@ export function latexContext(state: EditorState, pos: number): Context {
       continue;
     }
 
-    if (c === '%') {
+    if (markdown && c === '`' && frames.length === 0) {
+      const run = /^`+/.exec(s.slice(i))![0];
+      const re = new RegExp(`(?<!\`)${run}(?!\`)`, 'g');
+      re.lastIndex = i + run.length;
+      const closing = re.exec(s);
+      /** A span that is not closed yet is one being typed: code up to the end of the paragraph. */
+      const stop = closing ? closing.index + run.length : s.length + 1;
+      if (!snap && rel > i && rel < stop) {
+        snap = { frames: [], braces: [], envs: [...envs], code: true, comment: false };
+        break;
+      }
+      i = stop;
+      continue;
+    }
+
+    if (c === '%' && !markdown) {
       const nl = s.indexOf('\n', i);
       const stop = nl < 0 ? s.length : nl;
       if (!snap && rel > i && rel <= stop) {
@@ -188,8 +225,8 @@ export function latexContext(state: EditorState, pos: number): Context {
       const m = /^[A-Za-z]+\*?/.exec(s.slice(i + 1, i + 40));
       const name = m ? m[0] : (s[i + 1] ?? '');
       const after = i + 1 + name.length;
-      if (name === '(' && frames.length === 0) open(false, '\\)', i, after);
-      else if (name === '[' && frames.length === 0) open(true, '\\]', i, after);
+      if (name === '(' && frames.length === 0 && !markdown) open(false, '\\)', i, after);
+      else if (name === '[' && frames.length === 0 && !markdown) open(true, '\\]', i, after);
       else if ((name === ')' || name === ']') && top()?.closer === '\\' + name) close(i, after);
       else if (name === 'begin' || name === 'end') {
         const arg = /^\s*\{([^{}\n]*)\}/.exec(s.slice(after, after + 80));
@@ -198,9 +235,11 @@ export function latexContext(state: EditorState, pos: number): Context {
           const argEnd = after + arg[0].length;
           if (name === 'begin') {
             envs.push(env);
-            if (VERBATIM_ENVS.has(env)) verbatim = env;
-            else if (DISPLAY_ENVS.has(env) && frames.length === 0) open(true, 'env:' + env, i, argEnd);
-            else if (INLINE_ENVS.has(env) && frames.length === 0) open(false, 'env:' + env, i, argEnd);
+            if (!markdown) {
+              if (VERBATIM_ENVS.has(env)) verbatim = env;
+              else if (DISPLAY_ENVS.has(env) && frames.length === 0) open(true, 'env:' + env, i, argEnd);
+              else if (INLINE_ENVS.has(env) && frames.length === 0) open(false, 'env:' + env, i, argEnd);
+            }
           } else {
             if (top()?.closer === 'env:' + env) close(i, argEnd);
             const at = envs.lastIndexOf(env);
