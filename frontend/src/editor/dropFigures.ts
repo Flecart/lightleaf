@@ -1,4 +1,4 @@
-// Drop or paste an image or PDF onto a LaTeX/Typst file: it is uploaded into the project and a
+// Drop or paste an image or PDF onto a LaTeX, Typst or Markdown file: it is uploaded into the project and a
 // figure that includes it is inserted where it was dropped. Dragging an existing image from the
 // file tree inserts a reference to it without uploading anything.
 
@@ -19,6 +19,8 @@ export interface FigureHost {
 const LATEX_FIGURE = /\.(png|jpe?g|pdf|eps)$/i;
 /** Typst 0.13 (the version in the Docker image) cannot include PDFs. */
 const TYPST_FIGURE = /\.(png|jpe?g|gif|svg|webp)$/i;
+/** What the browser shows in the Markdown preview. */
+const MARKDOWN_FIGURE = /\.(png|jpe?g|gif|svg|webp)$/i;
 /** Conventional figure folders, preferred in this order when the project has one. */
 const FIGURE_DIRS = ['figures', 'figs', 'images', 'img', 'fig', 'graphics'];
 
@@ -77,6 +79,15 @@ const labelFor = (path: string) => `fig:${path.split('/').pop()!.replace(/\.[^.]
  * of the first caption (where the cursor goes), or of the end.
  */
 export function figureText(docPath: string, mainFile: string, paths: string[], block: boolean, indent: string): { text: string; cursor: number } {
+  if (isMarkdown(docPath)) {
+    // keep: Markdown links resolve against the page's own folder; `<…>` allows spaces in the path.
+    const img = (p: string) => {
+      const rel = relativePath(dirOf(docPath), p);
+      return `![](${/[\s()<>]/.test(rel) ? `<${rel}>` : rel})`;
+    };
+    const text = paths.map(img).join(block ? `\n\n${indent}` : ' ');
+    return { text, cursor: 2 };
+  }
   const typst = docPath.endsWith('.typ');
   // keep: LaTeX resolves graphics against the main file's folder (the compile cwd); Typst
   // resolves `/…` against the project root, which `typst compile --root .` makes the project.
@@ -119,10 +130,13 @@ function pastedName(file: File): string {
   return `pasted-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.${ext}`;
 }
 
+const isMarkdown = (p: string) => /\.(md|markdown)$/i.test(p);
+
 export function dropFigures(docPath: string, text: Y.Text, host: FigureHost): Extension {
   const typst = docPath.endsWith('.typ');
-  if (!typst && !docPath.endsWith('.tex')) return [];
-  const accepts = (name: string) => (typst ? TYPST_FIGURE : LATEX_FIGURE).test(name);
+  const md = isMarkdown(docPath);
+  if (!typst && !md && !docPath.endsWith('.tex')) return [];
+  const accepts = (name: string) => (md ? MARKDOWN_FIGURE : typst ? TYPST_FIGURE : LATEX_FIGURE).test(name);
 
   /** Inserts the figures for `paths` at `pos`: a figure block on an empty line, else inline. */
   const insert = (view: EditorView, paths: string[], pos: number) => {
