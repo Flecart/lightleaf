@@ -12,7 +12,12 @@ cargo build                                     # debug; use --release for any p
 cargo test --workspace
 cargo fmt --check && cargo xtask lint            # CI: mandatory tier must pass; pedantic etc. only warn
 (cd frontend && npx tsc --noEmit)               # frontend type-check (also part of `npm run build`)
+(cd e2e && npm install && npm test)             # browser tests; needs the frontend + debug binary built
 ```
+
+The browser tests (`e2e/`, Playwright) start their own server on :18181 with a temp data dir
+(`e2e/start-server.sh`, accounts `admin@e2e.test`/`adminpass123` and `alice@e2e.test`/`alicepass123`). Run
+`npx playwright install chromium` once. User-visible features get a test there.
 
 Run a throwaway dev server (keep data out of the repo; `/data` is gitignored but use a temp dir anyway):
 
@@ -96,6 +101,7 @@ src/prefs.rs     per-user preferences (Latex Suite snippet settings), opaque JSO
 src/reviewer.rs  optional proxy to the AI reviewer (only coupling point)
 src/assets.rs    embedded, pre-compressed frontend + CSP
 tools/loadtest/  1000-user WebSocket + HTTP load test (see its README)
+e2e/             Playwright browser tests against a throwaway server
 ```
 
 ## AI reviewer (`reviewer/`)
