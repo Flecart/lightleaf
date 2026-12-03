@@ -16,10 +16,13 @@ export interface MarkdownViewHandle {
 interface Props {
   page: MdPage | null;
   pages: MdRef[];
-  /** Line to show, with a nonce so the same line can be shown twice. */
-  highlight: { line: number; nonce: number } | null;
-  /** Heading to scroll to once `page` is shown (`md-…` id), with a nonce. */
-  anchor: { id: string; nonce: number } | null;
+  /**
+   * Line of page `path` to show once that page is shown. Each nonce is acted on once, so a
+   * rebuild of the page does not jump back to it.
+   */
+  highlight: { path: string; line: number; nonce: number } | null;
+  /** Heading (`md-…` id) of page `path` to scroll to once that page is shown, once per nonce. */
+  anchor: { path: string; id: string; nonce: number } | null;
   onOpen(path: string, anchor?: string): void;
   onSource(path: string, line: number): void;
   handle: { current: MarkdownViewHandle | null };
@@ -35,6 +38,8 @@ function nodeAt(x: number, y: number, fallback: Node): Node {
 export function MarkdownPreview(props: Props) {
   const scroll = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLElement>(null);
+  const doneHighlight = useRef(0);
+  const doneAnchor = useRef(0);
   const markers = () => Array.from(body.current?.querySelectorAll<HTMLElement>('[data-line]') ?? []);
   const lineOf = (m: HTMLElement) => Number(m.dataset.line);
 
@@ -54,7 +59,8 @@ export function MarkdownPreview(props: Props) {
 
   useEffect(() => {
     const h = props.highlight;
-    if (!h) return;
+    if (!h || h.nonce === doneHighlight.current || props.page?.path !== h.path) return;
+    doneHighlight.current = h.nonce;
     const ms = markers();
     let best: HTMLElement | null = null;
     for (const m of ms) if (lineOf(m) <= h.line && (!best || lineOf(m) >= lineOf(best))) best = m;
@@ -64,13 +70,15 @@ export function MarkdownPreview(props: Props) {
     el.classList.remove('md-flash');
     void el.offsetWidth;
     el.classList.add('md-flash');
-    const t = setTimeout(() => el.classList.remove('md-flash'), 1600);
-    return () => clearTimeout(t);
+    setTimeout(() => el.classList.remove('md-flash'), 1600);
   }, [props.highlight?.nonce, props.page?.html]);
 
   useEffect(() => {
-    if (props.anchor) scrollToId(props.anchor.id);
-  }, [props.anchor?.nonce, props.page?.path]);
+    const a = props.anchor;
+    if (!a || a.nonce === doneAnchor.current || props.page?.path !== a.path) return;
+    doneAnchor.current = a.nonce;
+    scrollToId(a.id);
+  }, [props.anchor?.nonce, props.page?.html]);
 
   const click = (e: MouseEvent) => {
     const a = (e.target as Element).closest?.('a');

@@ -130,6 +130,30 @@ test('jumps between source and preview both ways', async ({ page }) => {
   expect(await cursorLine(page)).toBeLessThanOrEqual(63);
 });
 
+test('a jump to the preview is not replayed by later rebuilds', async ({ page }) => {
+  await openNewProject(page, 'markdown');
+  const lines = ['# Replay test', ''];
+  for (let i = 1; i <= 120; i++) lines.push(`Paragraph number ${i}.`, '');
+  await setEditorText(page, lines.join('\n'));
+  await recompile(page);
+  const body = page.locator('.md-body');
+  await gotoLine(page, 63);
+  await page.getByRole('button', { name: /cursor's position in the preview/ }).click();
+  await expect(body.locator('p', { hasText: 'Paragraph number 31.' })).toHaveClass(/md-flash/);
+  await expect(body.locator('.md-flash')).toHaveCount(0, { timeout: 5000 });
+
+  const preview = page.locator('.md-preview');
+  await gotoLine(page, 63);
+  await preview.evaluate((el) => (el.scrollTop = 0));
+  await page.keyboard.press('End');
+  await page.keyboard.insertText(' Edited.');
+  await recompile(page);
+  await expect(body).toContainText('Paragraph number 31. Edited.');
+  await page.waitForTimeout(300);
+  expect(await preview.evaluate((el) => el.scrollTop)).toBe(0);
+  await expect(body.locator('.md-flash')).toHaveCount(0);
+});
+
 test('shows AI edit markup and accepts it from the editor', async ({ page }) => {
   await openNewProject(page, 'markdown');
   await setEditorText(
