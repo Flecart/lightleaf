@@ -203,6 +203,11 @@ async fn job_payload(
         })
         .await?
         .ok_or_else(AppError::not_found)?;
+    if compiler == "markdown" && kind != "clear" {
+        return Err(AppError::bad(
+            "AI review is available for LaTeX projects only",
+        ));
+    }
     let token =
         crate::auth::issue_project_token(state, user.id, id, "reviewer", rc.token_ttl_secs).await?;
     Ok(json!({
