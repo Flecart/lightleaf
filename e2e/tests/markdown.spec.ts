@@ -1,0 +1,255 @@
+import { expect, test } from '@playwright/test';
+import { cursorLine, gotoLine, login, openNewProject, recompile, setEditorText } from './helpers';
+
+test.beforeEach(async ({ page }) => {
+  page.on('dialog', (d) => {
+    throw new Error(`unexpected dialog: ${d.message()}`);
+  });
+  await login(page);
+});
+
+test('creates a Markdown project from the projects page', async ({ page }) => {
+  await page.goto('/#/');
+  await page.getByRole('button', { name: 'New Project' }).click();
+  await page.getByRole('button', { name: 'Markdown project' }).click();
+  await expect(page.getByText('New Markdown project')).toBeVisible();
+  await page.getByPlaceholder('Project name').fill('My blog');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+
+  await expect(page.locator('.crumb')).toHaveText('index.md');
+  const body = page.locator('.md-body');
+  await expect(body.locator('h1')).toHaveText('My notes');
+  await expect(page.locator('.md-links')).toContainText('Hello, world');
+  await expect(page.locator('.md-backlinks')).toContainText('Hello, world');
+  await expect(page.locator('.pdf-viewer')).toHaveCount(0);
+
+  await page.goto('/#/');
+  const row = page.locator('tr', { hasText: 'My blog' });
+  await expect(row.locator('.badge')).toHaveText('Markdown');
+});
+
+test('follows wiki links and lists backlinks', async ({ page }) => {
+  await openNewProject(page, 'markdown');
+  const body = page.locator('.md-body');
+  await body.getByRole('link', { name: 'hello-world' }).click();
+
+  await expect(page.locator('.crumb')).toHaveText('posts/hello-world.md');
+  await expect(body.locator('h1')).toHaveText('Hello, world');
+  await expect(page.locator('.md-backlinks')).toContainText('My notes');
+  await expect(page.locator('.md-pagebar select')).toHaveValue('posts/hello-world.md');
+
+  await page.locator('.md-backlinks').getByRole('link', { name: 'My notes' }).click();
+  await expect(page.locator('.crumb')).toHaveText('index.md');
+  await expect(body.locator('h1')).toHaveText('My notes');
+
+  await page.locator('.md-pagebar select').selectOption('posts/hello-world.md');
+  await expect(body.locator('h1')).toHaveText('Hello, world');
+});
+
+test('renders edits, headings anchors, broken links and inert HTML', async ({ page }) => {
+  await openNewProject(page, 'markdown');
+  await setEditorText(
+    page,
+    [
+      '# Changed title',
+      '',
+      'Jump to [the end](#the-end) or [[missing page]].',
+      '',
+      '<script>window.pwned = 1</script>',
+      '',
+      '<img src=x onerror="window.pwned = 2">',
+      '',
+      '[bad](javascript:window.pwned=3) and [site](https://example.org)',
+      '',
+      '| a | b |',
+      '|---|---|',
+      '| 1 | 2 |',
+      '',
+      '## The end',
+    ].join('\n'),
+  );
+  const r = await recompile(page);
+  expect(r.status).toBe('success');
+
+  const body = page.locator('.md-body');
+  await expect(body.locator('h1')).toHaveText('Changed title');
+  await expect(body.locator('table td')).toHaveText(['1', '2']);
+  await expect(body.locator('a.md-broken')).toHaveText('missing page');
+  await expect(body.locator('script')).toHaveCount(0);
+  await expect(body.locator('img')).toHaveCount(0);
+  await expect(body).toContainText('<script>window.pwned = 1</script>');
+  await expect(body.locator('a', { hasText: 'bad' })).toHaveCount(0);
+  await expect(body.getByRole('link', { name: 'site' })).toHaveAttribute('target', '_blank');
+  expect(await page.evaluate(() => (window as any).pwned)).toBeUndefined();
+
+  await expect(page.locator('.logs-btn .count.warn')).toHaveText('2');
+  await page.locator('.logs-btn').click();
+  await expect(page.locator('.issue')).toHaveCount(2);
+  await expect(page.locator('.issues')).toContainText("no page or file named 'missing page'");
+  await page.locator('.logs-btn').click();
+
+  await body.getByRole('link', { name: 'the end' }).click();
+  await expect(body.locator('#md-the-end')).toBeInViewport();
+  await expect(page).toHaveURL(/#\/project\//);
+});
+
+test('jumps between source and preview both ways', async ({ page }) => {
+  await openNewProject(page, 'markdown');
+  const lines = ['# Sync test', ''];
+  for (let i = 1; i <= 120; i++) lines.push(`Paragraph number ${i}.`, '');
+  await setEditorText(page, lines.join('\n'));
+  await recompile(page);
+  const body = page.locator('.md-body');
+  await expect(body.locator('p')).toHaveCount(120);
+
+  // Forward: line 63 is "Paragraph number 31.".
+  await gotoLine(page, 63);
+  await page.getByRole('button', { name: /cursor's position in the preview/ }).click();
+  const p31 = body.locator('p', { hasText: 'Paragraph number 31.' });
+  await expect(p31).toHaveClass(/md-flash/);
+  await expect(p31).toBeInViewport();
+
+  // The keyboard shortcut does the same.
+  await gotoLine(page, 11);
+  await page.keyboard.press('ControlOrMeta+Alt+j');
+  await expect(body.locator('p', { hasText: 'Paragraph number 5.' })).toHaveClass(/md-flash/);
+
+  // Backward: double-clicking a paragraph puts the cursor on its line.
+  await gotoLine(page, 1);
+  await body.locator('p', { hasText: 'Paragraph number 20.' }).dblclick();
+  await expect.poll(() => cursorLine(page)).toBe(41);
+
+  // ← finds the code for the part of the preview in view.
+  await body.locator('p', { hasText: 'Paragraph number 31.' }).scrollIntoViewIfNeeded();
+  await page.locator('.md-preview').evaluate((el) => {
+    const p = [...el.querySelectorAll('p')].find((p) => p.textContent === 'Paragraph number 31.')!;
+    el.scrollTop += p.getBoundingClientRect().top - el.getBoundingClientRect().top - 40;
+  });
+  await page.getByRole('button', { name: /code for the part of the preview/ }).click();
+  await expect.poll(() => cursorLine(page)).toBeGreaterThanOrEqual(59);
+  expect(await cursorLine(page)).toBeLessThanOrEqual(63);
+});
+
+test('shows AI edit markup and accepts it from the editor', async ({ page }) => {
+  await openNewProject(page, 'markdown');
+  await setEditorText(
+    page,
+    'Intro \\AIadd[bot]{**fresh** words} and \\AIdel[bot]{stale words} plus \\AInote{check 100% of this}.\n\n\\AIdelmoved[bot]{the end}{Moved paragraph.}\n',
+  );
+  await recompile(page);
+  const body = page.locator('.md-body');
+  await expect(body.locator('ins.ai-add')).toHaveText('fresh words');
+  await expect(body.locator('ins.ai-add strong')).toHaveText('fresh');
+  await expect(body.locator('del.ai-del')).toHaveText('stale words');
+  await expect(body.locator('.ai-note')).toHaveText('check 100% of this');
+  await expect(body.locator('del.ai-delmoved')).toHaveAttribute('title', 'AI: moved to the end · bot');
+  await expect(body).not.toContainText('AIadd');
+
+  // keep: `%` is not a comment in Markdown, so the note is a complete mark in the editor too.
+  await expect(page.locator('.cm-ai-panel')).toContainText('4 AI edits (1 add, 2 delete, 1 note)');
+  await page.locator('.cm-ai-panel').getByRole('button', { name: 'Accept all' }).click();
+  await expect(page.locator('.cm-content')).toHaveText('Intro **fresh** words and plus.');
+  await expect(page.locator('.cm-ai-panel')).toHaveCount(0);
+
+  await recompile(page);
+  await expect(body.locator('.ai')).toHaveCount(0);
+  await expect(body).toContainText('Intro fresh words and plus.');
+});
+
+test('formats with Markdown shortcuts and outlines headings', async ({ page }) => {
+  await openNewProject(page, 'markdown');
+  await setEditorText(page, '# Top\n\nword\n\n## Section two\n\n```\n# not a heading\n```\n');
+  await gotoLine(page, 3);
+  await page.keyboard.press('Shift+End');
+  await page.keyboard.press('ControlOrMeta+b');
+  await expect(page.locator('.cm-line').nth(2)).toHaveText('**word**');
+  await expect(page.locator('.outline li')).toHaveText(['Top', 'Section two']);
+});
+
+test('shows project images and links to attachments', async ({ page }) => {
+  const id = await openNewProject(page, 'markdown');
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+    'base64',
+  );
+  const up = await page.request.post(`/api/projects/${id}/upload`, {
+    multipart: {
+      folder: 'img',
+      file: { name: 'dot.png', mimeType: 'image/png', buffer: png },
+    },
+  });
+  expect(up.ok()).toBeTruthy();
+  await setEditorText(page, '![a dot](img/dot.png)\n\n![[dot.png]]\n\n[download](img/dot.png)\n');
+  await recompile(page);
+  const imgs = page.locator('.md-body img');
+  await expect(imgs).toHaveCount(2);
+  for (const img of await imgs.all()) {
+    await expect.poll(() => img.evaluate((i: HTMLImageElement) => i.complete && i.naturalWidth)).toBe(1);
+  }
+  await expect(page.locator('.md-body').getByRole('link', { name: 'download' })).toHaveAttribute(
+    'href',
+    `/api/projects/${id}/file?path=img/dot.png`,
+  );
+});
+
+test('a zip of Markdown files is imported as a Markdown project', async ({ page }) => {
+  const zip = await buildZip({ 'README.md': '# Readme\n\nSee [[notes]].\n', 'notes.md': '# Notes\n' });
+  const r = await page.request.post('/api/projects/import', {
+    multipart: { name: 'Imported notes', file: { name: 'notes.zip', mimeType: 'application/zip', buffer: zip } },
+  });
+  expect(r.ok()).toBeTruthy();
+  const { id, compiler } = (await r.json()) as { id: string; compiler: string };
+  expect(compiler).toBe('markdown');
+  await page.goto(`/#/project/${id}`);
+  await expect(page.locator('.md-body h1')).toHaveText('Readme');
+  await expect(page.locator('.md-links')).toContainText('Notes');
+});
+
+/** A stored (uncompressed) zip, enough for the importer. */
+async function buildZip(files: Record<string, string>): Promise<Buffer> {
+  const crcTable = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc32 = (b: Buffer) => {
+    let c = 0xffffffff;
+    for (const x of b) c = crcTable[(c ^ x) & 0xff]! ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const locals: Buffer[] = [];
+  const centrals: Buffer[] = [];
+  let offset = 0;
+  for (const [name, text] of Object.entries(files)) {
+    const data = Buffer.from(text);
+    const n = Buffer.from(name);
+    const crc = crc32(data);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(data.length, 18);
+    local.writeUInt32LE(data.length, 22);
+    local.writeUInt16LE(n.length, 26);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt32LE(crc, 16);
+    central.writeUInt32LE(data.length, 20);
+    central.writeUInt32LE(data.length, 24);
+    central.writeUInt16LE(n.length, 28);
+    central.writeUInt32LE(offset, 42);
+    locals.push(local, n, data);
+    centrals.push(central, n);
+    offset += 30 + n.length + data.length;
+  }
+  const cd = Buffer.concat(centrals);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(Object.keys(files).length, 8);
+  end.writeUInt16LE(Object.keys(files).length, 10);
+  end.writeUInt32LE(cd.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, cd, end]);
+}

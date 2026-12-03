@@ -270,7 +270,18 @@ cargo xtask lint --list-comments # every plain comment with its verdict
   non-obvious invariant, an attribution, or a constraint from an external system). In a block of
   consecutive `//` lines, the marker on the first line covers the block.
 
-CI runs `cargo fmt --check`, `cargo xtask lint` and `cargo test --workspace`.
+Browser tests (Playwright, headless Chromium) drive the real app against a throwaway server with a fresh data
+directory. Build the frontend and the binary first:
+
+```bash
+(cd frontend && npm run build) && cargo build
+cd e2e && npm install && npx playwright install chromium
+npm test                       # LIGHTLEAF_BIN=… to test another binary, E2E_PORT=… to move off :18181
+```
+
+Tests that need a compiler skip themselves when it is not installed.
+
+CI runs `cargo fmt --check`, `cargo xtask lint`, `cargo test --workspace` and the browser tests.
 
 ## AI review (optional)
 

@@ -14,3 +14,17 @@ jobs:
       - run: cargo xtask lint
       - run: cargo test --workspace --release
       - run: cargo build --workspace --release
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: cd frontend && npm ci && npm run build
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build
+      - run: cd e2e && npm ci && npx playwright install --with-deps chromium
+      - run: cd e2e && npm test
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: playwright-report, path: e2e/playwright-report }

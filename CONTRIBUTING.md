@@ -17,6 +17,7 @@ cd frontend && npm run dev                             # hot-reloading UI on :51
 - `cargo fmt --check` is clean and `cargo xtask lint` passes (see README "Tests and lint")
 - `cargo test --workspace` passes
 - `cd frontend && npm run build` passes (includes the TypeScript check)
+- `cd e2e && npm test` passes (browser tests; see README "Tests and lint")
 - Keep changes focused; one feature or fix per PR
 - For larger changes, open an issue first so we can agree on the approach
 
