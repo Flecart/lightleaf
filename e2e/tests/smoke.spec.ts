@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ALICE, login, openNewProject, recompile } from './helpers';
+import { ALICE, login } from './helpers';
 
 test('logs in through the form and rejects a wrong password', async ({ page }) => {
   await page.goto('/');
@@ -24,8 +24,12 @@ for (const [template, compiler] of [
     const needed = compiler ?? (installed.includes('folio') ? 'folio' : 'pdflatex');
     test.skip(!installed.includes(needed), `${needed} is not installed on this machine`);
 
-    await openNewProject(page, template);
-    const r = await recompile(page);
+    const created = await page.request.post('/api/projects', { data: { name: `${template} ${Date.now()}`, template } });
+    const { id } = await created.json();
+    // keep: opening a project compiles it; wait for that compile rather than starting another.
+    const compiled = page.waitForResponse((r) => r.url().endsWith('/compile') && r.request().method() === 'POST');
+    await page.goto(`/#/project/${id}`);
+    const r = await (await compiled).json();
     expect(r.status).not.toBe('failure');
     expect(r.markdown).toBeUndefined();
     await expect(page.locator('.pdf-page canvas').first()).toBeVisible();
