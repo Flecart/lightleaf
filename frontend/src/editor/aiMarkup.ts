@@ -3,6 +3,7 @@
 //   \AIdel[tag]{text}               accept -> nothing, reject -> text
 //   \AIdelmoved[tag]{where}{block}  accept -> nothing, reject -> block
 //   \AInote[tag]{text}              resolve -> nothing
+// Markdown files use the same macros; there `%` does not start a comment.
 // Pure functions (no CodeMirror) so they can be tested in isolation.
 
 export type AIKind = 'add' | 'del' | 'delmoved' | 'note';
@@ -26,13 +27,13 @@ const KINDS: Record<string, { kind: AIKind; args: number }> = {
   AInote: { kind: 'note', args: 1 },
 };
 
-/** Index of the matching close bracket for the open bracket at `i`, or -1. Skips \-escapes and % comments. */
-function matchClose(text: string, i: number, open: string, close: string): number {
+/** Index of the matching close bracket for the open bracket at `i`, or -1. Skips \-escapes and (in LaTeX) % comments. */
+function matchClose(text: string, i: number, open: string, close: string, latex: boolean): number {
   let depth = 0;
   for (let j = i; j < text.length; j++) {
     const c = text[j];
     if (c === '\\') j++;
-    else if (c === '%') {
+    else if (c === '%' && latex) {
       const nl = text.indexOf('\n', j);
       if (nl < 0) return -1;
       j = nl;
@@ -48,18 +49,18 @@ function skipSpace(text: string, i: number): number {
 }
 
 /** All complete AI marks, outermost only (marks nested inside another mark are left to a later pass). */
-export function findAIMarks(text: string): AIMark[] {
+export function findAIMarks(text: string, latex = true): AIMark[] {
   const marks: AIMark[] = [];
   const re = /\\(AIadd|AIdelmoved|AIdel|AInote)(?![A-Za-z@])/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(text))) {
     const from = m.index;
-    if (isEscapedOrCommented(text, from)) continue;
+    if (isEscapedOrCommented(text, from, latex)) continue;
     const spec = KINDS[m[1]];
     let i = skipSpace(text, re.lastIndex);
     let tag = '';
     if (text[i] === '[') {
-      const end = matchClose(text, i, '[', ']');
+      const end = matchClose(text, i, '[', ']', latex);
       if (end < 0) continue;
       tag = text.slice(i + 1, end).trim();
       i = skipSpace(text, end + 1);
@@ -67,7 +68,7 @@ export function findAIMarks(text: string): AIMark[] {
     const args: { from: number; to: number }[] = [];
     for (let a = 0; a < spec.args; a++) {
       if (text[i] !== '{') break;
-      const end = matchClose(text, i, '{', '}');
+      const end = matchClose(text, i, '{', '}', latex);
       if (end < 0) break;
       args.push({ from: i + 1, to: end });
       i = a + 1 < spec.args ? skipSpace(text, end + 1) : end + 1;
@@ -87,11 +88,12 @@ export function findAIMarks(text: string): AIMark[] {
   return marks;
 }
 
-/** The backslash at `pos` is itself escaped (\\AIadd) or sits in a % comment on its line. */
-function isEscapedOrCommented(text: string, pos: number): boolean {
+/** The backslash at `pos` is itself escaped (\\AIadd) or sits in a % comment on its line (LaTeX only). */
+function isEscapedOrCommented(text: string, pos: number, latex: boolean): boolean {
   let bs = 0;
   for (let j = pos - 1; j >= 0 && text[j] === '\\'; j--) bs++;
   if (bs % 2 === 1) return true;
+  if (!latex) return false;
   const lineStart = text.lastIndexOf('\n', pos - 1) + 1;
   for (let j = lineStart; j < pos; j++) {
     if (text[j] === '\\') j++;
@@ -121,10 +123,10 @@ export function resolveMark(text: string, mark: AIMark, accept: boolean): Change
 }
 
 /** Changes that resolve every mark, in document order and non-overlapping. Nested marks need another pass. */
-export function resolveAll(text: string, accept: boolean): Change[] {
+export function resolveAll(text: string, accept: boolean, latex = true): Change[] {
   const out: Change[] = [];
   let last = -1;
-  for (const mark of findAIMarks(text)) {
+  for (const mark of findAIMarks(text, latex)) {
     const c = resolveMark(text, mark, accept);
     if (c.from < last) c.from = last; // two removals may both claim the space between them
     out.push(c);

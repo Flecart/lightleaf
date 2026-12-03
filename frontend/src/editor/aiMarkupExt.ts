@@ -1,13 +1,16 @@
 // Editor UI for AI edit markup (\AIadd, \AIdel, \AIdelmoved, \AInote; see aiMarkup.ts):
 // highlights each mark, puts accept/reject buttons in front of it, and shows a panel with a count,
 // navigation and accept all / reject all. Edits go through normal transactions, so they sync and undo.
-import { EditorState, Extension, RangeSetBuilder, StateField } from '@codemirror/state';
+import { EditorState, Extension, Facet, RangeSetBuilder, StateField } from '@codemirror/state';
 import { Decoration, EditorView, Panel, showPanel, WidgetType } from '@codemirror/view';
 import { AIMark, findAIMarks, resolveAll, resolveMark } from './aiMarkup';
 
+/** Whether the document is LaTeX (where `%` starts a comment) rather than Markdown. */
+const latexSource = Facet.define<boolean, boolean>({ combine: (v) => v[0] ?? true });
+
 const marksField = StateField.define<AIMark[]>({
-  create: (s) => findAIMarks(s.doc.toString()),
-  update: (marks, tr) => (tr.docChanged ? findAIMarks(tr.state.doc.toString()) : marks),
+  create: (s) => findAIMarks(s.doc.toString(), s.facet(latexSource)),
+  update: (marks, tr) => (tr.docChanged ? findAIMarks(tr.state.doc.toString(), tr.state.facet(latexSource)) : marks),
 });
 
 const LABEL: Record<AIMark['kind'], string> = { add: 'AI add', del: 'AI delete', delmoved: 'AI moved', note: 'AI note' };
@@ -25,7 +28,7 @@ function resolveAt(view: EditorView, from: number, accept: boolean): boolean {
 function resolveEverything(view: EditorView, accept: boolean) {
   if (view.state.readOnly) return;
   for (let pass = 0; pass < 20; pass++) {
-    const changes = resolveAll(view.state.doc.toString(), accept);
+    const changes = resolveAll(view.state.doc.toString(), accept, view.state.facet(latexSource));
     if (!changes.length) return;
     view.dispatch({ changes, userEvent: accept ? 'input.ai.accept' : 'delete.ai.reject' });
   }
@@ -163,7 +166,9 @@ const theme = EditorView.baseTheme({
   '.cm-ai-panel button:disabled': { opacity: '0.4', cursor: 'default' },
 });
 
-/** AI edit markup support, for LaTeX sources only. */
+/** AI edit markup support, for LaTeX and Markdown sources. */
 export function aiMarkup(path: string): Extension {
-  return /\.(tex|ltx)$/i.test(path) ? [marksField, decorations, panelExt, theme] : [];
+  if (/\.(tex|ltx)$/i.test(path)) return [marksField, decorations, panelExt, theme];
+  if (/\.(md|markdown)$/i.test(path)) return [latexSource.of(false), marksField, decorations, panelExt, theme];
+  return [];
 }
