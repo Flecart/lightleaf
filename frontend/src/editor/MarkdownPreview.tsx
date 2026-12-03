@@ -1,0 +1,129 @@
+// Preview of a Markdown page: the rendered HTML (built and made inert by the server, see
+// src/markdown.rs), the pages it links to, and the pages linking back to it.
+//
+// Source sync: every block carries an empty `<span data-line="N">` marker. Forward search
+// flashes the block of the last marker at or before the cursor line; a double click jumps to the
+// line of the last marker before the clicked spot.
+
+import { useEffect, useRef } from 'preact/hooks';
+import { MdPage, MdRef } from '../api';
+
+export interface MarkdownViewHandle {
+  /** Source line of the first block in view (the ← arrow). */
+  focusLine(): number | null;
+}
+
+interface Props {
+  page: MdPage | null;
+  pages: MdRef[];
+  /** Line to show, with a nonce so the same line can be shown twice. */
+  highlight: { line: number; nonce: number } | null;
+  /** Heading to scroll to once `page` is shown (`md-…` id), with a nonce. */
+  anchor: { id: string; nonce: number } | null;
+  onOpen(path: string, anchor?: string): void;
+  onSource(path: string, line: number): void;
+  handle: { current: MarkdownViewHandle | null };
+}
+
+/** The node under a viewport point, down to the text node when the browser can tell. */
+function nodeAt(x: number, y: number, fallback: Node): Node {
+  const d = document as Document & { caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node } | null };
+  if (d.caretPositionFromPoint) return d.caretPositionFromPoint(x, y)?.offsetNode ?? fallback;
+  return document.caretRangeFromPoint?.(x, y)?.startContainer ?? fallback;
+}
+
+export function MarkdownPreview(props: Props) {
+  const scroll = useRef<HTMLDivElement>(null);
+  const body = useRef<HTMLElement>(null);
+  const markers = () => Array.from(body.current?.querySelectorAll<HTMLElement>('[data-line]') ?? []);
+  const lineOf = (m: HTMLElement) => Number(m.dataset.line);
+
+  const scrollToId = (id: string) => {
+    const el = body.current?.querySelector(`#${CSS.escape(id)}`);
+    if (el) el.scrollIntoView({ block: 'start' });
+  };
+
+  props.handle.current = {
+    focusLine() {
+      const top = scroll.current?.getBoundingClientRect().top ?? 0;
+      const ms = markers();
+      const m = ms.find((m) => (m.parentElement ?? m).getBoundingClientRect().bottom > top + 4) ?? ms[0];
+      return m ? lineOf(m) : null;
+    },
+  };
+
+  useEffect(() => {
+    const h = props.highlight;
+    if (!h) return;
+    const ms = markers();
+    let best: HTMLElement | null = null;
+    for (const m of ms) if (lineOf(m) <= h.line && (!best || lineOf(m) >= lineOf(best))) best = m;
+    const el = (best ?? ms[0])?.parentElement;
+    if (!el) return;
+    el.scrollIntoView({ block: 'center' });
+    el.classList.remove('md-flash');
+    void el.offsetWidth;
+    el.classList.add('md-flash');
+    const t = setTimeout(() => el.classList.remove('md-flash'), 1600);
+    return () => clearTimeout(t);
+  }, [props.highlight?.nonce, props.page?.html]);
+
+  useEffect(() => {
+    if (props.anchor) scrollToId(props.anchor.id);
+  }, [props.anchor?.nonce, props.page?.path]);
+
+  const click = (e: MouseEvent) => {
+    const a = (e.target as Element).closest?.('a');
+    if (!a || !body.current?.contains(a)) return;
+    if (a.dataset.page) {
+      e.preventDefault();
+      props.onOpen(a.dataset.page, a.dataset.anchor);
+    } else if (a.dataset.anchor) {
+      e.preventDefault();
+      scrollToId(a.dataset.anchor);
+    }
+  };
+
+  const dblclick = (e: MouseEvent) => {
+    if (!props.page || (e.target as Element).closest?.('a')) return;
+    const node = nodeAt(e.clientX, e.clientY, e.target as Node);
+    let line: number | null = null;
+    for (const m of markers()) {
+      if (m.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING) line = lineOf(m);
+    }
+    if (line !== null) props.onSource(props.page.path, line);
+  };
+
+  const ref = (r: MdRef) => (
+    <li>
+      <a href={r.path} data-page={r.path} onClick={(e) => (e.preventDefault(), props.onOpen(r.path))} title={r.path}>
+        {r.title}
+      </a>
+    </li>
+  );
+
+  if (!props.page) {
+    return <div class="md-preview"><div class="pad muted md-empty">Compile the project to see the preview.</div></div>;
+  }
+  const p = props.page;
+  return (
+    <div class="md-preview" ref={scroll}>
+      <div class="md-pagebar">
+        <select aria-label="Page" value={p.path} onChange={(e) => props.onOpen(e.currentTarget.value)}>
+          {props.pages.map((x) => <option value={x.path}>{x.title} — {x.path}</option>)}
+        </select>
+      </div>
+      <article class="md-body" ref={body} onClick={click} onDblClick={dblclick} dangerouslySetInnerHTML={{ __html: p.html }} />
+      <footer class="md-refs">
+        <section class="md-links" aria-label="Links to">
+          <h4>Links to</h4>
+          {p.links.length ? <ul>{p.links.map(ref)}</ul> : <p class="muted small">No links to other pages.</p>}
+        </section>
+        <section class="md-backlinks" aria-label="Linked from">
+          <h4>Linked from</h4>
+          {p.backlinks.length ? <ul>{p.backlinks.map(ref)}</ul> : <p class="muted small">No page links here yet.</p>}
+        </section>
+      </footer>
+    </div>
+  );
+}
