@@ -25,6 +25,7 @@ import { languageFor, RefSource } from './lang';
 import { aiMarkup } from './aiMarkupExt';
 import { formatKeymap } from './formatting';
 import { latexSuite } from './latexSuite/extension';
+import { mathBrackets } from './mathBrackets';
 import { dropFigures, FigureHost } from './dropFigures';
 import { CompiledConfig } from './latexSuite/config';
 import { Issue } from '../api';
@@ -93,6 +94,7 @@ export function CodeEditor(props: Props) {
         indentOnInput(),
         bracketMatching(),
         closeBrackets(),
+        mathBrackets(b.path),
         autocompletion({ activateOnTyping: true }),
         rectangularSelection(),
         crosshairCursor(),
