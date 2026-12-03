@@ -231,7 +231,8 @@ pub struct Detected {
 
 /// Picks the root document like Overleaf: a `.tex` file with `\documentclass`, preferring
 /// `main.tex`, shallow paths, and real documents over `subfiles`/`standalone` pieces.
-/// Falls back to Typst when there is no LaTeX root document.
+/// Falls back to Typst when there is no LaTeX root document, and to Markdown when there are
+/// neither LaTeX nor Typst sources.
 pub fn detect(root: &Path) -> Detected {
     let files: Vec<String> = crate::files::walk(root)
         .into_iter()
@@ -284,6 +285,27 @@ pub fn detect(root: &Path) -> Detected {
     }
 
     let any_tex = files.iter().find(|f| f.ends_with(".tex")).cloned();
+    let mut md: Vec<&String> = files
+        .iter()
+        .filter(|f| crate::markdown::is_page(f))
+        .collect();
+    md.sort_by_key(|f| {
+        let name = f.rsplit('/').next().unwrap_or(f).to_ascii_lowercase();
+        (
+            !matches!(name.as_str(), "index.md" | "readme.md"),
+            f.matches('/').count(),
+            (*f).clone(),
+        )
+    });
+    if any_tex.is_none()
+        && let Some(main) = md.first()
+    {
+        return Detected {
+            main_file: (*main).clone(),
+            wanted: "markdown".into(),
+            reason: "Markdown project".into(),
+        };
+    }
     Detected {
         main_file: any_tex.unwrap_or_else(|| "main.tex".into()),
         wanted: "pdflatex".into(),
@@ -397,6 +419,7 @@ pub fn choose_compiler(wanted: &str, installed: &[&str]) -> String {
     }
     let fallbacks: &[&str] = match wanted {
         "typst" => &["typst"],
+        "markdown" => &["markdown"],
         _ => &["folio", "pdflatex"],
     };
     fallbacks
@@ -519,6 +542,26 @@ mod tests {
         assert_eq!(choose_compiler("lualatex", &["pdflatex"]), "pdflatex");
         assert_eq!(choose_compiler("folio", &["pdflatex"]), "pdflatex");
         assert_eq!(choose_compiler("pdflatex", &["pdflatex"]), "pdflatex");
+        std::fs::remove_dir_all(d).ok();
+    }
+
+    #[test]
+    fn markdown_fallback() {
+        let d = tmp();
+        std::fs::create_dir_all(d.join("posts")).unwrap();
+        std::fs::write(d.join("posts/a.md"), "# A").unwrap();
+        std::fs::write(d.join("README.md"), "# Blog").unwrap();
+        let det = detect(&d);
+        assert_eq!(
+            (det.main_file.as_str(), det.wanted.as_str()),
+            ("README.md", "markdown")
+        );
+        assert_eq!(
+            choose_compiler("markdown", &["pdflatex", "markdown"]),
+            "markdown"
+        );
+        std::fs::write(d.join("main.typ"), "= Hi").unwrap();
+        assert_eq!(detect(&d).wanted, "typst");
         std::fs::remove_dir_all(d).ok();
     }
 
