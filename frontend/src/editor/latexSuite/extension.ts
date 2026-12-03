@@ -1,6 +1,7 @@
 /**
  * Latex Suite for CodeMirror: snippets with tabstops, autofraction, tabout, matrix shortcuts and
- * auto-enlarged brackets, for LaTeX files only (the snippets produce LaTeX).
+ * auto-enlarged brackets, for LaTeX and Markdown files (the snippets produce LaTeX, which
+ * Markdown pages render inside `$…$` and `$$…$$`).
  *
  * Automatic snippets run from an input handler, so only characters the user types can trigger
  * them, never remote edits or pastes. An expansion is preceded by inserting the typed character
@@ -16,6 +17,8 @@ interface Hooks {
   config: CompiledConfig;
   /** Called before an expansion so it becomes its own undo step. */
   breakUndo: () => void;
+  /** The document is Markdown: only dollar math, no `%` comments, code spans and fences are code. */
+  markdown: boolean;
 }
 
 const hooksFacet = Facet.define<Hooks, Hooks | null>({ combine: (v) => v[0] ?? null });
@@ -53,7 +56,7 @@ function selectionFor(group: Range[]): EditorSelection {
 }
 
 function context(state: EditorState): Context {
-  return latexContext(state, state.selection.main.to);
+  return latexContext(state, state.selection.main.to, state.facet(hooksFacet)?.markdown ?? false);
 }
 
 /**
@@ -285,9 +288,14 @@ export function isLatexPath(path: string): boolean {
   return /\.(tex|ltx)$/i.test(path);
 }
 
-/** The Latex Suite extension for one editor; empty for non-LaTeX files. */
+export function isMarkdownPath(path: string): boolean {
+  return /\.(md|markdown)$/i.test(path);
+}
+
+/** The Latex Suite extension for one editor; empty for files that are neither LaTeX nor Markdown. */
 export function latexSuite(path: string, config: CompiledConfig | null, breakUndo: () => void): Extension {
-  if (!config || !isLatexPath(path)) return [];
-  return [hooksFacet.of({ config, breakUndo }), tabstopField, Prec.highest(inputHandler), Prec.high(keymap.of(suiteBindings))];
+  const markdown = isMarkdownPath(path);
+  if (!config || !(markdown || isLatexPath(path))) return [];
+  return [hooksFacet.of({ config, breakUndo, markdown }), tabstopField, Prec.highest(inputHandler), Prec.high(keymap.of(suiteBindings))];
 }
 

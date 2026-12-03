@@ -33,3 +33,14 @@ test('Ctrl+I inside Markdown emphasis steps out', async ({ page }) => {
   await page.keyboard.type(' next');
   await expect(activeLine(page)).toHaveText('_word_ next');
 });
+
+test('Latex Suite snippets work in Markdown math only', async ({ page }) => {
+  await openNewProject(page, 'markdown');
+  await clearEditor(page);
+  await page.keyboard.type('Area @a mk');
+  await page.keyboard.type('@a');
+  await expect(activeLine(page)).toHaveText('Area @a $\\alpha$');
+  await page.keyboard.press('End');
+  await page.keyboard.type(' 100% `mk` x');
+  await expect(activeLine(page)).toHaveText('Area @a $\\alpha$ 100% `mk` x');
+});
