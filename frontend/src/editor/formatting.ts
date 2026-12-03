@@ -6,7 +6,8 @@ import { KeyBinding } from '@codemirror/view';
 //
 // Each command toggles: on plain text it wraps the selection (or inserts an empty pair at the
 // cursor), and on text that is already wrapped (wrapper selected, or just outside the
-// selection) it removes the wrapper.
+// selection) it removes the wrapper. A bare cursor inside a non-empty wrapper of the same style
+// steps out past its end, so `\textit{word|}` + Mod-i continues in upright text.
 // ---------------------------------------------------------------------------------------------
 
 interface Wrap {
@@ -86,6 +87,78 @@ function trimRange(state: EditorState, range: SelectionRange): { from: number; t
   return end <= start ? { from: range.from, to: range.to } : { from: range.from + start, to: range.from + end };
 }
 
+/** How far the search for an enclosing wrapper looks back from the cursor. */
+const ENCLOSING_WINDOW = 4000;
+
+/**
+ * The end of the innermost wrapper from `forms` that encloses `pos` (just past its closer), or
+ * null. Bracketed wrappers (`\textit{…}`, `#emph[…]`) are matched by bracket depth, delimiter
+ * pairs (`_…_`, `*…*`) within the line.
+ */
+function enclosingEnd(state: EditorState, pos: number, forms: Wrap[]): number | null {
+  let best: { start: number; end: number } | null = null;
+  for (const w of forms) {
+    const r = w.open === w.close ? delimitedAround(state, pos, w.open) : bracketedAround(state, pos, w);
+    if (r && (!best || r.start > best.start)) best = r;
+  }
+  return best?.end ?? null;
+}
+
+function bracketedAround(state: EditorState, pos: number, w: Wrap): { start: number; end: number } | null {
+  const opener = OPENER[w.close];
+  if (!opener) return null;
+  const from = Math.max(0, pos - ENCLOSING_WINDOW);
+  const before = state.sliceDoc(from, pos);
+  let depth = 0;
+  let start = -1;
+  for (let i = before.length - 1; i >= 0; i--) {
+    const c = before[i]!;
+    if (before[i - 1] === '\\') continue;
+    if (c === w.close) depth++;
+    else if (c === opener && --depth < 0) {
+      if (before.slice(0, i + 1).endsWith(w.open)) {
+        start = from + i + 1 - w.open.length;
+        break;
+      }
+      depth = 0;
+    }
+  }
+  if (start < 0) return null;
+  const after = state.sliceDoc(pos, pos + ENCLOSING_WINDOW);
+  depth = 0;
+  for (let i = 0; i < after.length; i++) {
+    const c = after[i]!;
+    if (c === '\\') i++;
+    else if (c === opener) depth++;
+    else if (c === w.close && --depth < 0) return { start, end: pos + i + 1 };
+  }
+  return null;
+}
+
+/** A `_…_` or `*…*` pair on the cursor's line around `pos`; doubled or escaped delimiters and `_` inside words do not count. */
+function delimitedAround(state: EditorState, pos: number, d: string): { start: number; end: number } | null {
+  const line = state.doc.lineAt(pos);
+  const t = line.text;
+  const word = /[\p{L}\p{N}]/u;
+  const marks: number[] = [];
+  for (let i = 0; i < t.length; i++) {
+    if (t[i] === '\\') {
+      i++;
+      continue;
+    }
+    if (!t.startsWith(d, i) || t[i - 1] === d[0] || t[i + d.length] === d[0]) continue;
+    if (d === '_' && word.test(t[i - 1] ?? '') && word.test(t[i + 1] ?? '')) continue;
+    marks.push(i);
+  }
+  const rel = pos - line.from;
+  for (let k = 0; k + 1 < marks.length; k += 2) {
+    const open = marks[k]!;
+    const close = marks[k + 1]!;
+    if (open + d.length <= rel && rel <= close) return { start: line.from + open, end: line.from + close + d.length };
+  }
+  return null;
+}
+
 function toggleRange(state: EditorState, range: SelectionRange, forms: Wrap[]) {
   const { from, to } = trimRange(state, range);
   const text = state.sliceDoc(from, to);
@@ -112,6 +185,11 @@ function toggleRange(state: EditorState, range: SelectionRange, forms: Wrap[]) {
         return { changes: { from, to, insert: inner }, range: EditorSelection.range(from, from + inner.length) };
       }
     }
+  }
+
+  if (range.empty) {
+    const end = enclosingEnd(state, range.head, forms);
+    if (end !== null) return { range: EditorSelection.cursor(end) };
   }
 
   const w = forms.find((f) => markupUsable(state, from, to, f)) ?? forms[forms.length - 1]!;
