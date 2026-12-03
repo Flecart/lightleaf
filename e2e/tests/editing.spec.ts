@@ -44,3 +44,28 @@ test('Latex Suite snippets work in Markdown math only', async ({ page }) => {
   await page.keyboard.type(' 100% `mk` x');
   await expect(activeLine(page)).toHaveText('Area @a $\\alpha$ 100% `mk` x');
 });
+
+for (const template of ['latex', 'markdown']) {
+  test(`closes math delimiters in ${template}`, async ({ page }) => {
+    await openNewProject(page, template);
+    const cases: [string, string][] = [
+      ['a $x', 'a $x$'],
+      ['$x$ y', '$x$ y'],
+      ['$$', '$$$$'],
+      ['\\(x', '\\(x\\)'],
+      ['\\[x', '\\[x\\]'],
+      ['$\\{x', '$\\{x\\}$'],
+      ['$\\left(x', '$\\left( x \\right)$'],
+      ['\\\\(x', '\\\\(x)'],
+    ];
+    for (const [typed, expected] of cases) {
+      await clearEditor(page);
+      await page.keyboard.type(typed);
+      await expect(activeLine(page)).toHaveText(expected);
+    }
+    await clearEditor(page);
+    await page.keyboard.type('\\(');
+    await page.keyboard.press('Backspace');
+    await expect(activeLine(page)).toHaveText('');
+  });
+}
