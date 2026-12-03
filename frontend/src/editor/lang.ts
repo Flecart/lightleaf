@@ -81,6 +81,81 @@ const typst = StreamLanguage.define<TypstState>({
 const latex = StreamLanguage.define(stex);
 
 // ---------------------------------------------------------------------------------------------
+// Markdown — headings, emphasis, code, links and wiki links, lists, quotes, front matter.
+// ---------------------------------------------------------------------------------------------
+interface MarkdownState {
+  /** Still on the first line, where `---` opens YAML front matter. */
+  first: boolean;
+  fence: string | null;
+  frontMatter: boolean;
+  math: boolean;
+}
+
+const markdown = StreamLanguage.define<MarkdownState>({
+  name: 'markdown',
+  startState: () => ({ first: true, fence: null, frontMatter: false, math: false }),
+  blankLine(state: MarkdownState) {
+    state.first = false;
+  },
+  token(stream: StringStream, state: MarkdownState) {
+    if (state.first) {
+      state.first = false;
+      if (stream.string.trimEnd() === '---') {
+        stream.skipToEnd();
+        state.frontMatter = true;
+        return 'meta';
+      }
+    }
+    if (state.frontMatter) {
+      if (stream.sol() && /^(---|\.\.\.)\s*$/.test(stream.string)) state.frontMatter = false;
+      stream.skipToEnd();
+      return 'meta';
+    }
+    if (state.fence) {
+      if (stream.sol() && stream.match(new RegExp(`^\\s*${state.fence}`))) state.fence = null;
+      stream.skipToEnd();
+      return 'monospace';
+    }
+    if (state.math) {
+      if (stream.skipTo('$$')) {
+        stream.match('$$');
+        state.math = false;
+      } else stream.skipToEnd();
+      return 'keyword';
+    }
+    if (stream.sol()) {
+      const fence = stream.match(/^\s*(```+|~~~+)/) as RegExpMatchArray | null;
+      if (fence) {
+        state.fence = fence[1]!;
+        stream.skipToEnd();
+        return 'monospace';
+      }
+      if (stream.match(/^#{1,6}\s.*/)) return 'heading';
+      if (stream.match(/^\s*>/)) return 'quote';
+      if (stream.match(/^\s*([-*+]|\d+[.)])\s(\[[ xX]\]\s)?/)) return 'list';
+      if (stream.match(/^\s*([-*_])(\s*\1){2,}\s*$/)) return 'contentSeparator';
+    }
+    if (stream.match('$$')) {
+      state.math = true;
+      return 'keyword';
+    }
+    if (stream.match(/^\\(AIadd|AIdelmoved|AIdel|AInote)(?![A-Za-z@])/)) return 'keyword';
+    if (stream.match(/^\\./)) return 'escape';
+    if (stream.match(/^`[^`]*`/)) return 'monospace';
+    if (stream.match(/^\$[^$\n]+\$/)) return 'keyword';
+    if (stream.match(/^!?\[\[[^\]\n]*\]\]/)) return 'link';
+    if (stream.match(/^!?\[[^\]\n]*\]\([^)\n]*\)/)) return 'link';
+    if (stream.match(/^<https?:[^>\s]*>/)) return 'url';
+    if (stream.match(/^(\*\*|__)(?=\S)[^\n]*?\S\1/)) return 'strong';
+    if (stream.match(/^(\*|_)(?=\S)[^\n*_]*?\S\1/)) return 'emphasis';
+    if (stream.match(/^~~[^~\n]+~~/)) return 'strikethrough';
+    stream.next();
+    return null;
+  },
+  languageData: { commentTokens: { block: { open: '<!--', close: '-->' } } },
+});
+
+// ---------------------------------------------------------------------------------------------
 // LaTeX completions
 // ---------------------------------------------------------------------------------------------
 const COMMANDS = [
@@ -130,6 +205,7 @@ function latexCompletions(refs: RefSource) {
 export function languageFor(path: string, refs: RefSource): Extension[] {
   const ext = path.split('.').pop()?.toLowerCase() ?? '';
   if (ext === 'typ') return [typst];
+  if (ext === 'md' || ext === 'markdown') return [markdown];
   if (['tex', 'sty', 'cls', 'ltx', 'bib', 'bbx', 'cbx', 'dtx', 'tikz'].includes(ext)) {
     return [latex, latex.data.of({ autocomplete: latexCompletions(refs) })];
   }
@@ -150,7 +226,16 @@ const LATEX_LEVELS: Record<string, number> = { part: 0, chapter: 1, section: 2, 
 export function outline(path: string, text: string): OutlineItem[] {
   const out: OutlineItem[] = [];
   const lines = text.split('\n');
-  if (path.endsWith('.typ')) {
+  if (/\.(md|markdown)$/i.test(path)) {
+    let fence: string | null = null;
+    lines.forEach((l, i) => {
+      const f = l.match(/^\s*(```+|~~~+)/);
+      if (f) fence = fence ? (l.trim().startsWith(fence) ? null : fence) : f[1]!;
+      if (fence) return;
+      const m = l.match(/^(#{1,6})\s+(.*?)\s*#*\s*$/);
+      if (m) out.push({ level: m[1]!.length, title: m[2]!, line: i + 1 });
+    });
+  } else if (path.endsWith('.typ')) {
     lines.forEach((l, i) => {
       const m = l.match(/^(=+)\s+(.*)$/);
       if (m) out.push({ level: m[1]!.length, title: m[2]!.trim(), line: i + 1 });

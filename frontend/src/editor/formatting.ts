@@ -2,7 +2,7 @@ import { EditorSelection, EditorState, SelectionRange, Transaction } from '@code
 import { KeyBinding } from '@codemirror/view';
 
 // ---------------------------------------------------------------------------------------------
-// Text formatting shortcuts (Mod-b, Mod-i, Mod-u) for LaTeX and Typst.
+// Text formatting shortcuts (Mod-b, Mod-i, Mod-u) for LaTeX, Typst and Markdown.
 //
 // Each command toggles: on plain text it wraps the selection (or inserts an empty pair at the
 // cursor), and on text that is already wrapped (wrapper selected, or just outside the
@@ -15,7 +15,7 @@ interface Wrap {
 }
 
 type Style = 'bold' | 'italic' | 'underline';
-type Dialect = 'latex' | 'typst';
+type Dialect = 'latex' | 'typst' | 'markdown';
 
 /** Recognised wrappers per style. The first one is used when adding formatting. */
 const FORMS: Record<Dialect, Record<Style, Wrap[]>> = {
@@ -38,6 +38,16 @@ const FORMS: Record<Dialect, Record<Style, Wrap[]>> = {
       { open: '#emph[', close: ']' },
     ],
     underline: [{ open: '#underline[', close: ']' }],
+  },
+  markdown: {
+    bold: [{ open: '**', close: '**' }],
+    // keep: `_x_` is preferred but does not work inside a word; `*x*` (the fallback) does.
+    italic: [
+      { open: '_', close: '_' },
+      { open: '*', close: '*' },
+    ],
+    // keep: Markdown has no underline and the preview shows raw HTML such as <u> as text.
+    underline: [],
   },
 };
 
@@ -131,6 +141,7 @@ function dialectOf(path: string): Dialect | null {
   const ext = path.split('.').pop()?.toLowerCase() ?? '';
   if (ext === 'typ') return 'typst';
   if (ext === 'tex' || ext === 'ltx') return 'latex';
+  if (ext === 'md' || ext === 'markdown') return 'markdown';
   return null;
 }
 
@@ -142,9 +153,9 @@ function dialectOf(path: string): Dialect | null {
 export function formatKeymap(path: string): KeyBinding[] {
   const dialect = dialectOf(path);
   if (!dialect) return [];
-  return [
-    { key: 'Mod-b', run: toggleStyle(dialect, 'bold'), preventDefault: true },
-    { key: 'Mod-i', run: toggleStyle(dialect, 'italic'), preventDefault: true },
-    { key: 'Mod-u', run: toggleStyle(dialect, 'underline'), preventDefault: true },
-  ];
+  const styles: Style[] = ['bold', 'italic', 'underline'];
+  const keys: Record<Style, string> = { bold: 'Mod-b', italic: 'Mod-i', underline: 'Mod-u' };
+  return styles
+    .filter((st) => FORMS[dialect][st].length > 0)
+    .map((st) => ({ key: keys[st], run: toggleStyle(dialect, st), preventDefault: true }));
 }
