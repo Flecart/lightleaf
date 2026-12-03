@@ -20,7 +20,7 @@ export function ProjectsPage(props: { user: User; config: PublicConfig; onLogout
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
   const [newOpen, setNewOpen] = useState(false);
-  const [creating, setCreating] = useState<null | 'latex' | 'typst' | 'blank'>(null);
+  const [creating, setCreating] = useState<null | 'latex' | 'typst' | 'blank' | 'markdown'>(null);
   const [importing, setImporting] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [gitOpen, setGitOpen] = useState(false);
@@ -112,6 +112,7 @@ export function ProjectsPage(props: { user: User; config: PublicConfig; onLogout
                 <button onClick={() => { setCreating('latex'); setNewOpen(false); }}>Example LaTeX project</button>
                 <button onClick={() => { setCreating('blank'); setNewOpen(false); }}>Blank LaTeX project</button>
                 <button onClick={() => { setCreating('typst'); setNewOpen(false); }}>Typst project</button>
+                <button onClick={() => { setCreating('markdown'); setNewOpen(false); }}>Markdown project</button>
                 <hr />
                 <button onClick={() => { setUploadOpen(true); setNewOpen(false); }}>Upload project (.zip)</button>
                 <button onClick={() => { setGitOpen(true); setNewOpen(false); }}>Import from Overleaf / git</button>
@@ -162,7 +163,7 @@ export function ProjectsPage(props: { user: User; config: PublicConfig; onLogout
                   <tr key={p.id}>
                     <td>
                       <a class="project-link" href={`#/project/${p.id}`}>{p.name}</a>
-                      <span class={`badge ${p.compiler === 'typst' ? 'typst' : 'tex'}`}>{p.compiler === 'typst' ? 'Typst' : 'LaTeX'}</span>
+                      <span class={`badge ${KIND[p.compiler]?.[0] ?? 'tex'}`}>{KIND[p.compiler]?.[1] ?? 'LaTeX'}</span>
                     </td>
                     <td class="muted">{p.role === 'owner' ? 'You' : p.owner.name}</td>
                     <td class="muted">{timeAgo(p.updatedAt)}</td>
@@ -186,6 +187,9 @@ export function ProjectsPage(props: { user: User; config: PublicConfig; onLogout
   );
 }
 
+/** Badge class and label per compiler; anything else is LaTeX. */
+const KIND: Record<string, [string, string]> = { typst: ['typst', 'Typst'], markdown: ['md', 'Markdown'] };
+
 function NewProjectModal(props: { template: string; onClose: () => void }) {
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -201,7 +205,7 @@ function NewProjectModal(props: { template: string; onClose: () => void }) {
     }
   };
   return (
-    <Modal title={props.template === 'typst' ? 'New Typst project' : 'New LaTeX project'} onClose={props.onClose}>
+    <Modal title={`New ${KIND[props.template]?.[1] ?? 'LaTeX'} project`} onClose={props.onClose}>
       <form onSubmit={submit} class="stack">
         <input autoFocus placeholder="Project name" value={name} onInput={(e) => setName(e.currentTarget.value)} />
         <div class="row end">

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { api, CompileResult, del, Entry, get, patch, post, Project, User } from '../api';
+import { api, CompileResult, del, Entry, get, MdPage, MdRef, patch, post, Project, User } from '../api';
 import { Avatar, Icon, Logo, Modal, Spinner, toast } from '../ui';
 import { DocBinding, PresenceUser, ProjectSocket } from './socket';
 import { CodeEditor, EditorHandle } from './CodeEditor';
@@ -7,6 +7,7 @@ import { FigureHost } from './dropFigures';
 import { loadLatexSuite } from './latexSuite/load';
 import { CompiledConfig } from './latexSuite/config';
 import { PdfHighlight, PdfViewer, PdfViewHandle } from './PdfViewer';
+import { MarkdownPreview, MarkdownViewHandle } from './MarkdownPreview';
 
 const SYNC_KEY = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘⌥J' : 'Ctrl+Alt+J';
 import { FileTree, TreeActions } from './FileTree';
@@ -15,6 +16,8 @@ import { ReviewEntry } from '../review/ReviewEntry';
 import { outline, OutlineItem } from './lang';
 import { backward, forward, pdfWords, SourceFile } from './typstSync';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
+
+const isMdPath = (p: string) => /\.(md|markdown)$/i.test(p);
 
 const COLORS = ['#e6194b', '#3cb44b', '#4363d8', '#f58231', '#911eb4', '#46a0a0', '#f032e6', '#808000', '#9a6324', '#000075'];
 
@@ -65,6 +68,10 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
   const [prompt, setPrompt] = useState<PromptState | null>(null);
   const [outlineItems, setOutline] = useState<OutlineItem[]>([]);
   const [cursorLine, setCursorLine] = useState(1);
+  const [mdPage, setMdPage] = useState<MdPage | null>(null);
+  const [mdPages, setMdPages] = useState<MdRef[]>([]);
+  const [mdHighlight, setMdHighlight] = useState<{ line: number; nonce: number } | null>(null);
+  const [mdAnchor, setMdAnchor] = useState<{ id: string; nonce: number } | null>(null);
 
   const [layout, setLayout] = usePref<Layout>('ll-layout', 'split');
   const [split, setSplit] = usePref('ll-split', 50);
@@ -90,6 +97,11 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
   openPathRef.current = openPath;
   const autoRef = useRef(autoCompile);
   autoRef.current = autoCompile;
+  const isMd = project?.compiler === 'markdown';
+  const isMdRef = useRef(false);
+  isMdRef.current = isMd;
+  const mdPageRef = useRef<MdPage | null>(null);
+  mdPageRef.current = mdPage;
 
   const canWrite = project?.role === 'owner' || project?.role === 'editor';
 
@@ -113,6 +125,14 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
       const r = await post<CompileResult>(`/api/projects/${pid}/compile`, { focus: openPathRef.current ?? undefined });
       setResult(r);
       if (r.pdf) setPdfUrl(r.pdf);
+      if (r.markdown) {
+        setPdfUrl(null);
+        setMdPages(r.markdown.pages);
+        // keep: a slow build must not replace a page the user navigated to meanwhile.
+        const want = openPathRef.current && isMdPath(openPathRef.current) ? openPathRef.current : r.mainFile;
+        if (r.markdown.page && r.markdown.page.path === want) setMdPage(r.markdown.page);
+        else if (!mdPageRef.current) setMdPage(r.markdown.page);
+      }
       if (r.status === 'failure' || r.status === 'timeout') setShowLogs(true);
     } catch (e: any) {
       toast(e.message, 'error');
@@ -132,6 +152,16 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
     autoTimer.current = window.setTimeout(() => compile(), 2200);
   };
 
+  /** Shows a page of the last build in the Markdown preview (before any rebuild finishes). */
+  const showPage = (path: string, anchor?: string) => {
+    get<MdPage>(`/api/projects/${pid}/markdown?path=${encodeURIComponent(path)}`)
+      .then((pg) => {
+        setMdPage(pg);
+        if (anchor) setMdAnchor({ id: anchor, nonce: Date.now() });
+      })
+      .catch(() => {});
+  };
+
   // ---- file opening ---------------------------------------------------------------------------
   const isText = (path: string) => entriesRef.current.find((e) => e.path === path)?.text ?? false;
 
@@ -143,7 +173,8 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
     openPathRef.current = path;
     setOpenPath(path);
     // Another source file may be another document: refresh the preview.
-    if (prev && path && prev !== path && autoRef.current && /\.(typ|tex)$/.test(path)) {
+    if (path && isMdRef.current && isMdPath(path) && mdPageRef.current?.path !== path) showPage(path);
+    if (prev && path && prev !== path && autoRef.current && /\.(typ|tex|md|markdown)$/i.test(path)) {
       clearTimeout(autoTimer.current);
       autoTimer.current = window.setTimeout(() => compile(), 300);
     }
@@ -223,9 +254,11 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
       const first = last && entriesRef.current.some((e) => e.path === last) ? last : p.mainFile;
       openFile(entriesRef.current.some((e) => e.path === first) ? first : null);
       // Show the last successful PDF immediately, then compile fresh.
-      fetch(`/api/projects/${pid}/output/output.pdf`, { method: 'HEAD' }).then((r) => {
-        if (r.ok) setPdfUrl(`/api/projects/${pid}/output/output.pdf?t=${Date.now()}`);
-      });
+      if (p.compiler !== 'markdown') {
+        fetch(`/api/projects/${pid}/output/output.pdf`, { method: 'HEAD' }).then((r) => {
+          if (r.ok) setPdfUrl(`/api/projects/${pid}/output/output.pdf?t=${Date.now()}`);
+        });
+      }
       compile();
     });
     const keys = (e: KeyboardEvent) => {
@@ -274,7 +307,7 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
     newFile: (dir) =>
       setPrompt({
         title: 'New file',
-        value: project?.compiler === 'typst' ? 'chapter.typ' : 'chapter.tex',
+        value: project?.compiler === 'typst' ? 'chapter.typ' : project?.compiler === 'markdown' ? 'new-page.md' : 'chapter.tex',
         action: 'Create',
         onSubmit: async (name) => {
           const r = await post<{ path: string }>(`/api/projects/${pid}/files`, { path: join(dir, name), kind: 'file', content: '' });
@@ -306,7 +339,15 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
       await del(`/api/projects/${pid}/file?path=${encodeURIComponent(path)}`);
     },
     setMain: async (path) => {
-      await patch(`/api/projects/${pid}`, { mainFile: path, compiler: path.endsWith('.typ') ? 'typst' : project?.compiler === 'typst' ? 'pdflatex' : undefined });
+      const latex = project?.compilers?.includes('folio') ? 'folio' : 'pdflatex';
+      const compiler = path.endsWith('.typ')
+        ? 'typst'
+        : isMdPath(path)
+          ? 'markdown'
+          : project?.compiler === 'typst' || project?.compiler === 'markdown'
+            ? latex
+            : undefined;
+      await patch(`/api/projects/${pid}`, { mainFile: path, compiler });
       await loadProject();
       toast(`Main document: ${path}`, 'success');
     },
@@ -380,6 +421,7 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
       : 'No SyncTeX data for this PDF (is the synctex tool installed on the server?)';
   const pdfDoc = useRef<PDFDocumentProxy | null>(null);
   const pdfView = useRef<PdfViewHandle | null>(null);
+  const mdView = useRef<MarkdownViewHandle | null>(null);
 
   const typstSources = async (): Promise<SourceFile[]> => {
     const open = openPathRef.current;
@@ -394,6 +436,30 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
             : await fetch(`/api/projects/${pid}/file?path=${encodeURIComponent(path)}`).then((r) => (r.ok ? r.text() : '')),
       })),
     );
+  };
+
+  /** Markdown: the cursor's block in the preview (→). */
+  const mdToPreview = () => {
+    const path = openPathRef.current;
+    if (!path || !isMdPath(path)) {
+      toast('Open a Markdown page to find it in the preview', 'info');
+      return;
+    }
+    if (layout === 'editor') setLayout('split');
+    const line = editorHandle.current?.cursorLine() ?? cursorLine;
+    if (mdPageRef.current?.path !== path) showPage(path);
+    setMdHighlight({ line, nonce: Date.now() });
+  };
+
+  const mdFromPreview = () => {
+    const line = mdView.current?.focusLine();
+    if (mdPage && line) jumpTo(mdPage.path, line);
+  };
+
+  /** A link in the preview: open the page in the editor and show it. */
+  const mdOpen = (path: string, anchor?: string) => {
+    if (entriesRef.current.some((e) => e.path === path) && openPathRef.current !== path) openFile(path);
+    showPage(path, anchor);
   };
 
   const syncToCode = async (page: number, x: number, y: number) => {
@@ -421,6 +487,7 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
 
   const syncToPdf = async () => {
     if (!openPath) return;
+    if (isMdRef.current) return mdToPreview();
     if (syncUnavailable) {
       toast(syncUnavailable, 'info');
       return;
@@ -445,6 +512,7 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
 
   /** The code behind the part of the PDF in view (the ← arrow). */
   const syncFromPdfView = () => {
+    if (isMd) return mdFromPreview();
     if (syncUnavailable) {
       toast(syncUnavailable, 'info');
       return;
@@ -480,7 +548,8 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
   const uniqueOthers = [...new Map(others.map((p) => [p.userId, p])).values()];
   const presenceByPath: Record<string, string[]> = {};
   for (const p of others) if (p.path) (presenceByPath[p.path] ??= []).push(p.color);
-  const mainCandidates = entries.filter((e) => e.kind === 'file' && /\.(tex|typ)$/.test(e.path));
+  const mainCandidates = entries.filter((e) => e.kind === 'file' && /\.(tex|typ|md|markdown)$/i.test(e.path));
+  const previewName = isMd ? 'preview' : 'PDF';
   const isImage = openPath && /\.(png|jpe?g|gif|svg|webp)$/i.test(openPath);
   const isPdf = openPath && /\.pdf$/i.test(openPath);
   const fileUrl = openPath ? `/api/projects/${pid}/file?path=${encodeURIComponent(openPath)}` : '';
@@ -508,12 +577,12 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
           <button class="tb-btn" onClick={() => setModal('share')}><Icon name="users" /> <span class="hide-sm">Share</span></button>
           <button class={`tb-btn ${panel === 'history' ? 'active' : ''}`} onClick={() => setPanel(panel === 'history' ? null : 'history')}><Icon name="history" /> <span class="hide-sm">History</span></button>
           <button class="tb-btn" onClick={() => setModal('git')}><Icon name="git" /> <span class="hide-sm">Git</span></button>
-          {props.reviewer && canWrite && <ReviewEntry projectId={pid} onFinished={compile} onOpenFile={openFile} />}
+          {props.reviewer && canWrite && !isMd && <ReviewEntry projectId={pid} onFinished={compile} onOpenFile={openFile} />}
           <button class={`tb-btn ${chatOpen ? 'active' : ''}`} onClick={() => setChatOpen(!chatOpen)}><Icon name="chat" /> <span class="hide-sm">Chat</span></button>
           <div class="segmented dark">
             <button class={layout === 'editor' ? 'active' : ''} title="Editor only" onClick={() => setLayout('editor')}><Icon name="edit" /></button>
-            <button class={layout === 'split' ? 'active' : ''} title="Editor & PDF" onClick={() => setLayout('split')}><Icon name="layout" /></button>
-            <button class={layout === 'pdf' ? 'active' : ''} title="PDF only" onClick={() => setLayout('pdf')}><Icon name="file" /></button>
+            <button class={layout === 'split' ? 'active' : ''} title={`Editor & ${previewName}`} onClick={() => setLayout('split')}><Icon name="layout" /></button>
+            <button class={layout === 'pdf' ? 'active' : ''} title={`${previewName} only`} onClick={() => setLayout('pdf')}><Icon name="file" /></button>
           </div>
         </div>
       </header>
@@ -587,17 +656,17 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
                   {openPath && binding && (
                     <div class="sync-arrows" onPointerDown={(e) => e.stopPropagation()}>
                       <button
-                        class={`sync-arrow ${syncUnavailable ? 'unavailable' : ''}`}
-                        title={syncUnavailable ?? `Show the cursor's position in the PDF (${SYNC_KEY})`}
-                        aria-label="Show the cursor's position in the PDF"
+                        class={`sync-arrow ${!isMd && syncUnavailable ? 'unavailable' : ''}`}
+                        title={(!isMd && syncUnavailable) || `Show the cursor's position in the ${previewName} (${SYNC_KEY})`}
+                        aria-label={`Show the cursor's position in the ${previewName}`}
                         onClick={syncToPdf}
                       >
                         <Icon name="arrow-right" />
                       </button>
                       <button
-                        class={`sync-arrow ${syncUnavailable ? 'unavailable' : ''}`}
-                        title={syncUnavailable ?? 'Go to the code for the part of the PDF in view (or double-click the PDF)'}
-                        aria-label="Go to the code for the part of the PDF in view"
+                        class={`sync-arrow ${!isMd && syncUnavailable ? 'unavailable' : ''}`}
+                        title={(!isMd && syncUnavailable) || `Go to the code for the part of the ${previewName} in view (or double-click the ${previewName})`}
+                        aria-label={`Go to the code for the part of the ${previewName} in view`}
                         onClick={syncFromPdfView}
                       >
                         <Icon name="arrow-left" />
@@ -640,7 +709,19 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
                           <Icon name="alert" /> {result.status === 'timeout' ? 'Compilation timed out.' : 'Compilation failed.'} Click to see the logs.
                         </div>
                       )}
-                      <PdfViewer url={pdfUrl} highlight={highlight} handle={pdfView} onDoubleClick={syncToCode} onDocument={(d) => (pdfDoc.current = d)} />
+                      {isMd ? (
+                        <MarkdownPreview
+                          page={mdPage}
+                          pages={mdPages}
+                          highlight={mdHighlight}
+                          anchor={mdAnchor}
+                          onOpen={mdOpen}
+                          onSource={jumpTo}
+                          handle={mdView}
+                        />
+                      ) : (
+                        <PdfViewer url={pdfUrl} highlight={highlight} handle={pdfView} onDoubleClick={syncToCode} onDocument={(d) => (pdfDoc.current = d)} />
+                      )}
                     </>
                   )}
                 </section>
@@ -683,7 +764,7 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
             <div class="settings-grid">
               <label>Compiler</label>
               <select disabled={!canWrite} value={project.compiler} onChange={async (e) => { await patch(`/api/projects/${pid}`, { compiler: e.currentTarget.value }); loadProject(); }}>
-                {['folio', 'pdflatex', 'typst'].map((c) => (
+                {['folio', 'pdflatex', 'typst', 'markdown'].map((c) => (
                   <option value={c} disabled={!project.compilers?.includes(c)}>{c}{project.compilers?.includes(c) ? '' : ' (not installed)'}</option>
                 ))}
               </select>
@@ -706,7 +787,7 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
                 <option value="off">Off</option>
               </select>
             </div>
-            <p class="muted small">Shortcuts: <kbd>Ctrl</kbd>+<kbd>S</kbd> / <kbd>Ctrl</kbd>+<kbd>Enter</kbd> recompile · <kbd>Ctrl</kbd>+<kbd>F</kbd> search · double-click the PDF to jump to the source.</p>
+            <p class="muted small">Shortcuts: <kbd>Ctrl</kbd>+<kbd>S</kbd> / <kbd>Ctrl</kbd>+<kbd>Enter</kbd> recompile · <kbd>Ctrl</kbd>+<kbd>F</kbd> search · double-click the {previewName} to jump to the source.</p>
           </aside>
         </div>
       )}

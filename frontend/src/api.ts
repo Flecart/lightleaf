@@ -74,6 +74,20 @@ export interface CompileResult {
   log: string;
   synctex: boolean;
   mainFile: string;
+  /** Markdown projects: the page shown and every page of the project. */
+  markdown?: { page: MdPage | null; pages: MdRef[] };
+}
+
+export interface MdRef {
+  path: string;
+  title: string;
+}
+
+/** A rendered Markdown page (see src/markdown.rs). */
+export interface MdPage extends MdRef {
+  html: string;
+  links: MdRef[];
+  backlinks: MdRef[];
 }
 
 export interface PublicConfig {
