@@ -41,6 +41,7 @@ flate2 = "1.1.10"
 futures-util = "0.3.34"
 hex = "0.4.3"
 mime_guess = "2.0.5"
+pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
 rand = "0.8"
 rusqlite = { version = "0.41.1", features = ["bundled"] }
 rust-embed = "8.13.0"

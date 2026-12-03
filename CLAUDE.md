@@ -87,6 +87,7 @@ src/config.rs    every LIGHTLEAF_* env var (keep README's table and .env.example
 src/state.rs     AppState: DB pool, locks, compile coalescing cache, limits, metrics
 src/collab.rs    WebSocket rooms, yrs docs, bounded outboxes, flusher
 src/compile.rs   LaTeX/Typst runs, log parsing, SyncTeX, coalescing + per-user limits
+src/markdown.rs  Markdown projects: pages → inert HTML with line markers, wiki links, backlinks, AI markup
 src/files.rs     file tree, upload (quota), sandboxed file serving
 src/projects.rs  projects, members, chat, zip import (quota), copy
 src/git.rs       smart-HTTP git, history, external remotes
