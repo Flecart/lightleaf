@@ -33,6 +33,14 @@ memory, and a small VPS or a Raspberry Pi is enough to run it.
   imported projects that ask for them get folio (or pdflatex) and an "incompatible" note, and a project still set to one
   of them is told to switch when it compiles.
 - **Typst** — first-class support, with syntax highlighting and an outline.
+- **Markdown** — for notes and simple blogs: every `.md` file is a page, previewed as HTML next to the editor (no
+  compiler to install). Pages link with `[[wiki links]]` (`[[page]]`, `[[page|label]]`, `[[page#heading]]`,
+  `![[image.png]]`, resolved like Obsidian: relative path, project root, then any file of that name) or ordinary
+  links such as `[text](posts/other.md#heading)`. Under each page the preview lists the pages it **links to** and the
+  pages that **link back** to it; broken links appear as warnings in the log. Source and preview jump both ways like
+  SyncTeX (arrows, **Ctrl+Alt+J**, double-click), and the AI edit markup below works in `.md` files too. CommonMark
+  plus tables, footnotes, task lists, strikethrough and YAML front matter (`title:` names the page); math is shown as
+  TeX source. Zips and git repositories with Markdown but no LaTeX or Typst sources import as Markdown projects.
 - **Error log** — parsed errors, warnings and bad boxes, clickable to jump to the line; inline diagnostics in the editor.
 - **SyncTeX** — jump between source and PDF both ways: the arrows on the divider between editor and PDF (→ shows the
   cursor's position in the PDF, ← goes to the code for the part of the PDF in view), **Ctrl+Alt+J** (⌘⌥J on macOS)
@@ -42,7 +50,9 @@ memory, and a small VPS or a Raspberry Pi is enough to run it.
   of the main document. For Typst, that means no other `.typ` file imports or includes it; for LaTeX, it means the file
   has a `\documentclass`. Chapters, libraries and other files fall back to the main document.
 - **AI edit markup** — `\AIadd[tag]{…}`, `\AIdel[tag]{…}`, `\AIdelmoved[tag]{where}{…}` and `\AInote[tag]{…}` are
-  highlighted in the editor with ✓/✗ buttons to accept or reject each one, plus *Accept all* / *Reject all*.
+  highlighted in the editor with ✓/✗ buttons to accept or reject each one, plus *Accept all* / *Reject all*. In
+  Markdown files the same macros work (there `%` is plain text, not a comment), and the preview shows them as
+  insertions, deletions and notes.
 - **LaTeX snippets** — a port of the Obsidian [Latex Suite](https://github.com/artisticat1/obsidian-latex-suite) plugin for `.tex` files: auto-expanding snippets (`@a` → `\alpha`, `//` → `\frac{}{}`, `a1` → `a_{1}`, …) with tabstops, autofraction (`x/` → `\frac{x}{}`), Tab to leave brackets and math, `&` / `\\` shortcuts in matrix and `align` environments, and auto-sized brackets. Math is detected from `$…$`, `$$…$$`, `\(…\)`, `\[…\]` and the display environments, so snippets stay out of text, comments, verbatim and `\label{…}`-style arguments. Snippets are edited in **Account settings** in Latex Suite's own syntax, and an Obsidian `data.json` can be imported or exported as is (function replacements are not supported; conceal, math preview and vim mode are not ported).
 - **Auto-compile**, LaTeX autocomplete (commands, environments, `\ref` labels, `\cite` keys from your `.bib` files), file outline, browser spell-check.
 - **Git integration**
@@ -233,12 +243,13 @@ src/
   main.rs       router & startup           collab.rs   real-time CRDT rooms
   reviewer.rs   optional proxy to the AI review service (reviewer/)
   auth.rs       users, sessions, tokens    compile.rs  LaTeX/Typst, log parsing, SyncTeX
+  markdown.rs   Markdown pages, wiki links and backlinks, inert HTML
   projects.rs   projects, sharing, chat    git.rs      smart HTTP, history, remotes
   files.rs      file tree, upload, zip     assets.rs   embedded frontend
   overleaf.rs   Overleaf zip import/export, main-file & engine detection
 reviewer/       lightleaf-reviewer: separate AI review service (own crate, image and README)
 frontend/src/
-  editor/       EditorPage, CodeEditor, PdfViewer, FileTree, Panels, socket (Yjs client), lang
+  editor/       EditorPage, CodeEditor, PdfViewer, MarkdownPreview, FileTree, Panels, socket (Yjs client), lang
   review/       AI review dialog (lazy-loaded, isolated by an error boundary)
   pages/        dashboard, auth, settings, admin
 ```
@@ -317,6 +328,7 @@ server.
 - Sessions expire after `LIGHTLEAF_SESSION_DAYS`, or earlier after `LIGHTLEAF_SESSION_IDLE_DAYS` without use. Users can see and revoke their sessions in **Account settings**. Changing or resetting a password logs out every other session.
 - State-changing API requests from other sites are rejected (`Origin` / `Sec-Fetch-Site` checks on top of `SameSite=Lax` cookies). The app is served with a strict Content-Security-Policy, `X-Frame-Options`, `nosniff` and, over HTTPS, HSTS.
 - Uploaded files are served sandboxed (`CSP: sandbox`), and HTML/XML/JS uploads are served as plain text, so a collaborator cannot run scripts in your session by uploading a malicious file.
+- The Markdown preview is inserted into the app's page, so the server renders it inert: raw HTML in a page is shown as text, links are limited to `http(s):`, `mailto:` and project files (others, such as `javascript:`, are removed with a warning), images to project files, `http(s):` and `data:image/`, and every generated id is prefixed with `md-`. The app's CSP is a second line of defence (no inline scripts), and it also keeps external images from loading in the preview.
 - Snippet settings are stored per account as opaque JSON (at most 256 KiB). The browser parses the snippet file as data and never evaluates it, so a snippet file cannot run code, and there is no `unsafe-eval` in the CSP.
 - Repositories check out symlinks as plain files (`core.symlinks=false`), and git hooks are disabled.
 - External remotes are limited to `http(s)://`, and a token is only ever sent over `https://`. Remote tokens (e.g. an Overleaf git token) are never written into the project (where a compiled document could read them): they are stored in the database encrypted with ChaCha20-Poly1305 under `LIGHTLEAF_SECRET_KEY` (or `secret.key`), bound to their project, never returned by the API, and dropped when the remote's host changes. Git gets them through an environment-only credential helper that answers only for that host, with the server user's own credential helpers disabled, and git output is redacted before it is shown or logged. Only the owner can set a remote; editors can sync with it, using the owner's token for that one remote. A URL pasted with `user:token@` is split and the token moved to encrypted storage, including remotes saved by older versions.
