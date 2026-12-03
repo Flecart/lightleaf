@@ -450,42 +450,61 @@ struct RawMark {
     args: Vec<(usize, usize)>,
 }
 
-fn match_close(b: &[u8], i: usize, open: u8, close: u8) -> Option<usize> {
-    let mut depth = 0usize;
-    let mut j = i;
-    while j < b.len() {
-        let c = b[j];
-        if c == b'\\' {
-            j += 1;
-        } else if c == open {
-            depth += 1;
-        } else if c == close {
-            depth -= 1;
-            if depth == 0 {
-                return Some(j);
-            }
-        }
-        j += 1;
-    }
-    None
+/// Nesting deeper than this renders the inner marks as plain text, keeping recursion bounded.
+const MAX_AI_DEPTH: usize = 16;
+
+/// Matching closing bracket for every `{` and `[`, found in one pass. A backslash escapes the
+/// next byte, as in LaTeX; unmatched brackets have no entry.
+struct Brackets {
+    curly: HashMap<usize, usize>,
+    square: HashMap<usize, usize>,
 }
 
-fn skip_space(b: &[u8], mut i: usize) -> usize {
-    while i < b.len() && matches!(b[i], b' ' | b'\t' | b'\n') {
+impl Brackets {
+    fn new(b: &[u8]) -> Self {
+        let (mut curly, mut square) = (HashMap::new(), HashMap::new());
+        let (mut cs, mut ss) = (Vec::new(), Vec::new());
+        let mut j = 0;
+        while j < b.len() {
+            match b[j] {
+                b'\\' => j += 1,
+                b'{' => cs.push(j),
+                b'[' => ss.push(j),
+                b'}' => {
+                    if let Some(o) = cs.pop() {
+                        curly.insert(o, j);
+                    }
+                }
+                b']' => {
+                    if let Some(o) = ss.pop() {
+                        square.insert(o, j);
+                    }
+                }
+                _ => {}
+            }
+            j += 1;
+        }
+        Brackets { curly, square }
+    }
+}
+
+fn skip_space(b: &[u8], mut i: usize, hi: usize) -> usize {
+    while i < hi && matches!(b[i], b' ' | b'\t' | b'\n') {
         i += 1;
     }
     i
 }
 
-/// The outermost complete AI marks in `t`. Unlike LaTeX, Markdown has no `%` comments, so only
-/// an escaping backslash (`\\AIadd`) disables a mark.
-fn ai_marks(t: &str) -> Vec<RawMark> {
+/// The outermost complete AI marks in `t[lo..hi]`. Unlike LaTeX, Markdown has no `%` comments,
+/// so only an escaping backslash (`\\AIadd`) disables a mark.
+fn ai_marks(t: &str, lo: usize, hi: usize, br: &Brackets) -> Vec<RawMark> {
     let b = t.as_bytes();
+    let close = |m: &HashMap<usize, usize>, j: usize| m.get(&j).copied().filter(|&e| e < hi);
     let mut out = Vec::new();
-    let mut i = 0;
-    while let Some(k) = t[i..].find("\\AI") {
+    let mut i = lo;
+    while let Some(k) = t[i..hi].find("\\AI") {
         let from = i + k;
-        let rest = &t[from + 1..];
+        let rest = &t[from + 1..hi];
         let (kind, len, nargs) = if rest.starts_with("AIdelmoved") {
             (AiKind::DelMoved, 10, 2)
         } else if rest.starts_with("AIadd") {
@@ -500,35 +519,37 @@ fn ai_marks(t: &str) -> Vec<RawMark> {
         };
         let after = from + 1 + len;
         i = after;
-        if b.get(after)
-            .is_some_and(|c| c.is_ascii_alphabetic() || *c == b'@')
-        {
+        if after < hi && (b[after].is_ascii_alphabetic() || b[after] == b'@') {
             continue;
         }
-        let slashes = b[..from].iter().rev().take_while(|&&c| c == b'\\').count();
+        let slashes = b[lo..from]
+            .iter()
+            .rev()
+            .take_while(|&&c| c == b'\\')
+            .count();
         if slashes % 2 == 1 {
             continue;
         }
-        let mut j = skip_space(b, after);
+        let mut j = skip_space(b, after, hi);
         let mut tag = String::new();
-        if b.get(j) == Some(&b'[') {
-            let Some(e) = match_close(b, j, b'[', b']') else {
+        if j < hi && b[j] == b'[' {
+            let Some(e) = close(&br.square, j) else {
                 continue;
             };
             tag = t[j + 1..e].trim().to_string();
-            j = skip_space(b, e + 1);
+            j = skip_space(b, e + 1, hi);
         }
         let mut args = Vec::new();
         for a in 0..nargs {
-            if b.get(j) != Some(&b'{') {
+            if j >= hi || b[j] != b'{' {
                 break;
             }
-            let Some(e) = match_close(b, j, b'{', b'}') else {
+            let Some(e) = close(&br.curly, j) else {
                 break;
             };
             args.push((j + 1, e));
             j = if a + 1 < nargs {
-                skip_space(b, e + 1)
+                skip_space(b, e + 1, hi)
             } else {
                 e + 1
             };
@@ -574,7 +595,8 @@ impl Prepared {
             marks: Vec::new(),
             map: Vec::new(),
         };
-        p.rewrite(&clean, 0);
+        let br = Brackets::new(clean.as_bytes());
+        p.rewrite(&clean, 0, clean.len(), &br, 0);
         p
     }
 
@@ -590,10 +612,15 @@ impl Prepared {
         self.text.push_str(s);
     }
 
-    fn rewrite(&mut self, src: &str, base: usize) {
-        let mut pos = 0;
-        for m in ai_marks(src) {
-            self.copy(&src[pos..m.from], base + pos);
+    /// Copies `src[lo..hi]`, replacing AI marks (and, up to `MAX_AI_DEPTH`, marks inside them).
+    fn rewrite(&mut self, src: &str, lo: usize, hi: usize, br: &Brackets, depth: usize) {
+        if depth >= MAX_AI_DEPTH {
+            self.copy(&src[lo..hi], lo);
+            return;
+        }
+        let mut pos = lo;
+        for m in ai_marks(src, lo, hi, br) {
+            self.copy(&src[pos..m.from], pos);
             let idx = self.marks.len();
             let (bf, bt) = *m.args.last().expect("marks have arguments");
             self.marks.push(AiMark {
@@ -605,12 +632,12 @@ impl Prepared {
                     String::new()
                 },
             });
-            self.sentinel(&format!("{OPEN}{idx}{SEP}"), base + m.from);
-            self.rewrite(&src[bf..bt], base + bf);
-            self.sentinel(&CLOSE.to_string(), base + bt);
+            self.sentinel(&format!("{OPEN}{idx}{SEP}"), m.from);
+            self.rewrite(src, bf, bt, br, depth + 1);
+            self.sentinel(&CLOSE.to_string(), bt);
             pos = m.to;
         }
-        self.copy(&src[pos..], base + pos);
+        self.copy(&src[pos..hi], pos);
     }
 
     fn source_offset(&self, off: usize) -> usize {
@@ -1419,6 +1446,123 @@ mod tests {
         );
         let h = html("Line one\n\\AIadd{added\nline} three\nfour");
         assert!(h.contains(r#"data-line="4""#), "{h}");
+    }
+
+    /// Pathological pages must stay linear and must not overflow the stack: a panic in the
+    /// render aborts the whole server in release builds.
+    #[test]
+    fn hostile_ai_markup_is_cheap() {
+        let time = |src: String| {
+            let t = std::time::Instant::now();
+            let h = html(&src);
+            (t.elapsed(), h)
+        };
+        let (small, _) = time("\\AIadd{".repeat(20_000));
+        let (large, _) = time("\\AIadd{".repeat(80_000));
+        assert!(
+            large < small * 8 + std::time::Duration::from_millis(200),
+            "{small:?} vs {large:?}"
+        );
+        let n = 50_000;
+        let (_, h) = time(format!("{}x{}", "\\AIadd{".repeat(n), "}".repeat(n)));
+        assert_eq!(
+            h.matches("<ins").count(),
+            MAX_AI_DEPTH,
+            "nested marks are capped"
+        );
+        assert_eq!(h.matches("<ins").count(), h.matches("</ins>").count());
+        let (_, h) = time("\\AIadd[".repeat(30_000) + &"]".repeat(30_000));
+        assert!(!h.contains("<ins"));
+        for src in [
+            ">".repeat(100_000),
+            "[".repeat(100_000),
+            "[[".repeat(50_000),
+            "![".repeat(50_000),
+            "*a".repeat(50_000),
+            (0..2_000)
+                .map(|i| format!("{}- x\n", "  ".repeat(i)))
+                .collect(),
+        ] {
+            let (t, _) = time(src);
+            assert!(t < std::time::Duration::from_secs(5), "{t:?}");
+        }
+    }
+
+    /// Random mixes of macros, brackets, placeholders and multibyte text never panic and always
+    /// produce balanced edit tags.
+    #[test]
+    fn random_ai_markup_never_breaks() {
+        let parts = [
+            "\\AIadd",
+            "\\AIdel",
+            "\\AIdelmoved",
+            "\\AInote",
+            "[t]",
+            "{",
+            "}",
+            "[",
+            "]",
+            "\\",
+            "\\\\",
+            "\u{E000}",
+            "\u{E001}",
+            "\u{E002}",
+            "é",
+            "日本",
+            "\n",
+            "\n\n",
+            "# ",
+            "- ",
+            "> ",
+            "`",
+            "**",
+            "[[",
+            "]]",
+            "(",
+            ")",
+            "x",
+            " ",
+            "%",
+            "$",
+            "|",
+            "---\n",
+            "[^1]",
+        ];
+        let mut seed = 0x2545_f491_4f6c_dd1du64;
+        for _ in 0..3000 {
+            let mut src = String::new();
+            for _ in 0..(seed % 60) {
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                src.push_str(parts[(seed % parts.len() as u64) as usize]);
+            }
+            let h = html(&src);
+            for (open, close) in [
+                ("<ins", "</ins>"),
+                ("<del", "</del>"),
+                ("<span class=\"ai", "</span>"),
+            ] {
+                assert!(
+                    h.matches(open).count() <= h.matches(close).count(),
+                    "{open} in {src:?}: {h}"
+                );
+            }
+            assert_eq!(
+                h.matches("<ins").count(),
+                h.matches("</ins>").count(),
+                "{src:?}: {h}"
+            );
+            assert_eq!(
+                h.matches("<del").count(),
+                h.matches("</del>").count(),
+                "{src:?}: {h}"
+            );
+            assert!(
+                !h.contains(['\u{E000}', '\u{E001}', '\u{E002}']),
+                "{src:?}: {h}"
+            );
+        }
     }
 
     #[test]
