@@ -10,6 +10,7 @@ mod db;
 mod error;
 mod files;
 mod git;
+mod markdown;
 mod metrics;
 mod overleaf;
 mod prefs;
@@ -161,6 +162,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/projects/{id}/download", get(files::download_zip))
         .route("/projects/{id}/compile", post(compile::compile))
         .route("/projects/{id}/output/{name}", get(compile::output))
+        .route("/projects/{id}/markdown", get(markdown::page))
         .route("/projects/{id}/synctex/pdf", get(compile::synctex_from_pdf))
         .route(
             "/projects/{id}/synctex/code",

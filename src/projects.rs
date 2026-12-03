@@ -57,6 +57,25 @@ Welcome to Lightleaf! Edit this file and press *Recompile* (Ctrl+S) to update th
 $ e^(i pi) + 1 = 0 $
 "#;
 
+const MARKDOWN_INDEX: &str = r#"---
+title: My notes
+---
+
+# My notes
+
+Welcome to Lightleaf! Every `.md` file in this project is a page. Link pages with
+`[[wiki links]]` such as [[hello-world]] or with ordinary links like [the first post](posts/hello-world.md).
+The preview lists the pages each page links to and the pages that link back to it.
+"#;
+
+const MARKDOWN_POST: &str = r#"# Hello, world
+
+This post is linked from [[index|the home page]], so the home page shows up under
+*Linked from* below.
+
+Double-click the preview to jump to the source, or press the → arrow to find the cursor in it.
+"#;
+
 pub const GITIGNORE: &str =
     "*.aux\n*.log\n*.out\n*.synctex.gz\n*.fdb_latexmk\n*.fls\n*.bbl\n*.blg\n*.toc\n";
 
@@ -161,6 +180,7 @@ pub async fn create(
     let name = clean_name(&req.name)?;
     let (compiler, main, content) = match req.template.as_deref() {
         Some("typst") => ("typst", "main.typ", TYPST_TEMPLATE),
+        Some("markdown") => ("markdown", "index.md", MARKDOWN_INDEX),
         Some("blank") => (
             crate::compile::default_latex_compiler(),
             "main.tex",
@@ -176,7 +196,10 @@ pub async fn create(
     let dir = state.cfg.project_dir(&id);
     init_repo(&dir).await?;
     tokio::fs::write(dir.join(main), content).await?;
-    if compiler != "typst" {
+    if compiler == "markdown" {
+        tokio::fs::create_dir_all(dir.join("posts")).await?;
+        tokio::fs::write(dir.join("posts/hello-world.md"), MARKDOWN_POST).await?;
+    } else if compiler != "typst" {
         tokio::fs::write(dir.join(".gitignore"), GITIGNORE).await?;
     }
     commit_all(&dir, None, "Create project", Some(&user)).await?;

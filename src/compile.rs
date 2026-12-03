@@ -51,6 +51,7 @@ fn tools() -> &'static Tools {
         compilers: ["pdflatex", "folio", "typst"]
             .into_iter()
             .filter(|c| which(c))
+            .chain(["markdown"])
             .collect(),
     })
 }
@@ -75,7 +76,7 @@ pub fn incompatible_engine(c: &str) -> Option<String> {
 }
 
 pub fn is_known_compiler(c: &str) -> bool {
-    matches!(c, "pdflatex" | "folio" | "typst")
+    matches!(c, "pdflatex" | "folio" | "typst" | "markdown")
 }
 
 /// Compiler for new LaTeX projects: folio when installed, pdflatex otherwise.
@@ -255,6 +256,13 @@ fn resolve_document(src: &FsPath, compiler: &str, main: String, focus: Option<&s
     let Ok(text) = std::fs::read_to_string(src.join(focus)) else {
         return main;
     };
+    if compiler == "markdown" {
+        return if crate::markdown::is_page(focus) && src.join(focus).is_file() {
+            focus.to_string()
+        } else {
+            main
+        };
+    }
     let standalone = if compiler == "typst" {
         focus.ends_with(".typ") && !typst_imported(src, focus)
     } else {
@@ -803,6 +811,11 @@ pub async fn compile(
     }
     state.limits.compiles_per_user.hit(&user.id.to_string());
     let started = Instant::now();
+    if compiler == "markdown" {
+        let result = crate::markdown::compile(&state, &id, &main).await?;
+        state.remember_compile(key, started, result.clone());
+        return Ok(Json(result));
+    }
     {
         let lock = state.project_lock(&id);
         let _g = lock.lock().await;

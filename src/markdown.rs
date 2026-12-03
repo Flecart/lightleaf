@@ -1,0 +1,1435 @@
+//! Markdown projects: every `.md` file is a page, rendered to an HTML fragment that the editor
+//! shows in place of the PDF, with the pages it links to and the pages that link back to it.
+//!
+//! Pages link with `[[wiki links]]` (`[[page]]`, `[[page|label]]`, `[[page#heading]]`, and
+//! `![[image.png]]`) or ordinary links to project files (`[text](other.md#heading)`). Wiki
+//! links resolve like Obsidian: a path relative to the page, then from the project root, then
+//! any file with that name, then any page whose slugified name matches.
+//!
+//! The HTML is inserted into the app's own page, so it is built to be inert: raw HTML in the
+//! source is shown as text, links are restricted to http(s)/mailto and project files, and every
+//! id gets an `md-` prefix so it cannot collide with the app's. Each block carries an empty
+//! `<span data-line="N">` marker naming its source line, which the editor uses to jump between
+//! source and preview in both directions.
+//!
+//! AI edit markup (`\AIadd`, `\AIdel`, `\AIdelmoved`, `\AInote`) uses the LaTeX syntax so the
+//! editor's accept/reject tools work unchanged; it is shown as insertions, deletions and notes.
+
+use crate::{
+    auth::User,
+    error::{AppError, AppResult},
+    state::{Role, SharedState},
+    util::clean_rel_path,
+};
+use axum::{
+    Json,
+    extract::{Path, Query, State},
+};
+use pulldown_cmark::{CowStr, Event, LinkType, Options, Parser, Tag, TagEnd};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::{BTreeSet, HashMap, HashSet};
+
+/// The rendered site of the last build, in the project's build directory.
+const SITE_FILE: &str = ".markdown.json";
+/// Larger pages are skipped (and reported) rather than rendered.
+const MAX_PAGE_BYTES: u64 = 4 << 20;
+
+/// keep: Private-use characters that stand for AI markup while the Markdown parser runs. Any
+/// occurrence in the source is replaced first, so only the renderer can produce them.
+const OPEN: char = '\u{E000}';
+const SEP: char = '\u{E001}';
+const CLOSE: char = '\u{E002}';
+
+pub fn is_page(path: &str) -> bool {
+    let p = path.to_ascii_lowercase();
+    p.ends_with(".md") || p.ends_with(".markdown")
+}
+
+/// A problem found while rendering, shown in the logs panel and as an editor diagnostic.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Issue {
+    pub level: String,
+    pub file: Option<String>,
+    pub line: Option<u32>,
+    pub message: String,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct Page {
+    pub path: String,
+    pub title: String,
+    pub html: String,
+    /// Pages this page links to, in path order.
+    pub links: Vec<String>,
+    /// Pages that link to this page, in path order.
+    pub backlinks: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Default)]
+pub struct Site {
+    pub pages: Vec<Page>,
+    pub issues: Vec<Issue>,
+}
+
+impl Site {
+    pub fn page(&self, path: &str) -> Option<&Page> {
+        self.pages.iter().find(|p| p.path == path)
+    }
+
+    fn title(&self, path: &str) -> String {
+        self.page(path)
+            .map_or_else(|| stem(path), |p| p.title.clone())
+    }
+
+    /// A page with its links and backlinks expanded to `{ path, title }` for the client.
+    pub fn page_json(&self, page: &Page) -> Value {
+        let refs = |ps: &[String]| -> Vec<Value> {
+            ps.iter()
+                .map(|p| json!({ "path": p, "title": self.title(p) }))
+                .collect()
+        };
+        json!({
+            "path": page.path,
+            "title": page.title,
+            "html": page.html,
+            "links": refs(&page.links),
+            "backlinks": refs(&page.backlinks),
+        })
+    }
+}
+
+/// Renders every page. `files` lists every file of the project (pages included) so links to
+/// figures and attachments resolve; `file_url` turns a project path into a URL for them.
+pub fn render_site(
+    files: &[String],
+    sources: &[(String, String)],
+    file_url: &dyn Fn(&str) -> String,
+) -> Site {
+    let index = FileIndex::new(files);
+    let mut site = Site::default();
+    for (path, text) in sources {
+        let r = render_page(path, text, &index, file_url);
+        site.issues.extend(r.issues);
+        site.pages.push(Page {
+            path: path.clone(),
+            title: r.title,
+            html: r.html,
+            links: r.links.into_iter().filter(|l| l != path).collect(),
+            backlinks: Vec::new(),
+        });
+    }
+    let mut back: HashMap<String, BTreeSet<String>> = HashMap::new();
+    for p in &site.pages {
+        for l in &p.links {
+            back.entry(l.clone()).or_default().insert(p.path.clone());
+        }
+    }
+    for p in &mut site.pages {
+        p.backlinks = back
+            .remove(&p.path)
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
+    }
+    site.pages.sort_by(|a, b| a.path.cmp(&b.path));
+    site
+}
+
+fn stem(path: &str) -> String {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    name.rsplit_once('.')
+        .map_or(name, |(s, _)| if s.is_empty() { name } else { s })
+        .to_string()
+}
+
+fn dir_of(path: &str) -> &str {
+    path.rsplit_once('/').map_or("", |(d, _)| d)
+}
+
+/// Joins `rel` onto `dir`, resolving `.` and `..`; `None` when it leaves the project.
+fn join_path(dir: &str, rel: &str) -> Option<String> {
+    let mut parts: Vec<&str> = if rel.starts_with('/') {
+        Vec::new()
+    } else {
+        dir.split('/').filter(|s| !s.is_empty()).collect()
+    };
+    for seg in rel.split('/') {
+        match seg {
+            "" | "." => {}
+            ".." => {
+                parts.pop()?;
+            }
+            s => parts.push(s),
+        }
+    }
+    (!parts.is_empty()).then(|| parts.join("/"))
+}
+
+/// GitHub-style heading slug: lowercase, spaces to `-`, other punctuation dropped.
+pub fn slugify(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.trim().chars().flat_map(char::to_lowercase) {
+        if c.is_alphanumeric() || c == '_' || c == '-' {
+            out.push(c);
+        } else if c.is_whitespace() {
+            out.push('-');
+        }
+    }
+    out
+}
+
+fn escape_html(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%'
+            && let Some(v) = s
+                .get(i + 1..i + 3)
+                .and_then(|h| u8::from_str_radix(h, 16).ok())
+        {
+            out.push(v);
+            i += 3;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).unwrap_or_else(|_| s.to_string())
+}
+
+/// Percent-encodes a query parameter value.
+pub fn encode_component(s: &str) -> String {
+    let mut out = String::new();
+    for &b in s.as_bytes() {
+        if b.is_ascii_alphanumeric() || b"-_.~/".contains(&b) {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+fn strip_marks(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut in_open = false;
+    for c in s.chars() {
+        match c {
+            OPEN => in_open = true,
+            SEP => in_open = false,
+            CLOSE => {}
+            _ if in_open => {}
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// Every project file, with lookups for wiki-link resolution.
+struct FileIndex {
+    all: HashSet<String>,
+    /// Lowercased file name (and, for pages, the name without extension) → paths.
+    by_name: HashMap<String, Vec<String>>,
+    /// Slug of a page's name without extension → paths.
+    by_slug: HashMap<String, Vec<String>>,
+}
+
+impl FileIndex {
+    fn new(files: &[String]) -> Self {
+        let mut by_name: HashMap<String, Vec<String>> = HashMap::new();
+        let mut by_slug: HashMap<String, Vec<String>> = HashMap::new();
+        for f in files {
+            let name = f.rsplit('/').next().unwrap_or(f).to_lowercase();
+            by_name.entry(name).or_default().push(f.clone());
+            if is_page(f) {
+                let s = stem(f);
+                by_name.entry(s.to_lowercase()).or_default().push(f.clone());
+                by_slug.entry(slugify(&s)).or_default().push(f.clone());
+            }
+        }
+        let sort = |m: &mut HashMap<String, Vec<String>>| {
+            for v in m.values_mut() {
+                v.sort_by_key(|p| (!is_page(p), p.matches('/').count(), p.clone()));
+                v.dedup();
+            }
+        };
+        sort(&mut by_name);
+        sort(&mut by_slug);
+        FileIndex {
+            all: files.iter().cloned().collect(),
+            by_name,
+            by_slug,
+        }
+    }
+
+    /// Resolves a wiki-link target written in a page in `dir`.
+    fn wiki(&self, dir: &str, name: &str) -> Option<String> {
+        let name = name.trim();
+        let tries = [join_path(dir, name), join_path("", name)];
+        for p in tries.into_iter().flatten() {
+            for cand in [p.clone(), format!("{p}.md")] {
+                if self.all.contains(&cand) {
+                    return Some(cand);
+                }
+            }
+        }
+        let base = name.rsplit('/').next().unwrap_or(name).to_lowercase();
+        if let Some(v) = self.by_name.get(&base) {
+            return v.first().cloned();
+        }
+        let base_md = format!("{base}.md");
+        if let Some(v) = self.by_name.get(&base_md) {
+            return v.first().cloned();
+        }
+        let slug = slugify(&base);
+        (!slug.is_empty())
+            .then(|| self.by_slug.get(&slug).and_then(|v| v.first().cloned()))
+            .flatten()
+    }
+}
+
+/// Where a link or image points.
+#[derive(Debug, PartialEq)]
+enum Target {
+    Page {
+        path: String,
+        anchor: Option<String>,
+    },
+    File(String),
+    /// A heading on the same page (already slugified, with the `md-` prefix).
+    Anchor(String),
+    External(String),
+    /// A project path that does not exist.
+    Broken(String),
+    /// A scheme that is not allowed (`javascript:`, `data:`, ...).
+    Unsafe(String),
+}
+
+fn anchor_id(a: &str) -> String {
+    format!("md-{}", slugify(&percent_decode(a)))
+}
+
+fn split_anchor(s: &str) -> (&str, Option<&str>) {
+    match s.split_once('#') {
+        Some((p, a)) => (p, (!a.is_empty()).then_some(a)),
+        None => (s, None),
+    }
+}
+
+/// The URL scheme of `url`, if it has one (`mailto:`, `https:`, ...).
+fn scheme(url: &str) -> Option<String> {
+    let end = url.find(':')?;
+    let s = &url[..end];
+    (!s.is_empty()
+        && s.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))
+    .then(|| s.to_ascii_lowercase())
+}
+
+fn resolve(index: &FileIndex, page: &str, dest: &str, wiki: bool, image: bool) -> Target {
+    let dest = strip_marks(dest);
+    let dest = dest.trim();
+    let dir = dir_of(page);
+    let found = |path: String, anchor: Option<&str>| {
+        if is_page(&path) && !image {
+            Target::Page {
+                path,
+                anchor: anchor.map(anchor_id),
+            }
+        } else {
+            Target::File(path)
+        }
+    };
+    if wiki {
+        let (name, anchor) = split_anchor(dest);
+        if name.trim().is_empty() {
+            return anchor.map_or(Target::Broken(dest.into()), |a| {
+                Target::Anchor(anchor_id(a))
+            });
+        }
+        return match index.wiki(dir, name) {
+            Some(p) => found(p, anchor),
+            None => Target::Broken(name.trim().into()),
+        };
+    }
+    if let Some(a) = dest.strip_prefix('#') {
+        return Target::Anchor(anchor_id(a));
+    }
+    if dest.starts_with("//") {
+        return Target::External(format!("https:{dest}"));
+    }
+    if let Some(s) = scheme(dest) {
+        let lower = dest.to_ascii_lowercase();
+        return match s.as_str() {
+            "http" | "https" | "mailto" => Target::External(dest.into()),
+            "data" if image && lower.starts_with("data:image/") => Target::External(dest.into()),
+            _ => Target::Unsafe(s),
+        };
+    }
+    let (path, anchor) = split_anchor(dest);
+    let path = path.split('?').next().unwrap_or(path);
+    let decoded = percent_decode(path);
+    match join_path(dir, &decoded) {
+        Some(p) if index.all.contains(&p) => found(p, anchor),
+        Some(p) => Target::Broken(p),
+        None => Target::Broken(decoded),
+    }
+}
+
+/// AI edit markup kinds, as in the editor's `aiMarkup.ts`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum AiKind {
+    Add,
+    Del,
+    DelMoved,
+    Note,
+}
+
+#[derive(Debug)]
+struct AiMark {
+    kind: AiKind,
+    tag: String,
+    place: String,
+}
+
+impl AiMark {
+    fn open(&self) -> String {
+        let (el, class, label) = match self.kind {
+            AiKind::Add => ("ins", "ai-add", "AI addition".to_string()),
+            AiKind::Del => ("del", "ai-del", "AI deletion".to_string()),
+            AiKind::DelMoved => (
+                "del",
+                "ai-delmoved",
+                format!("AI: moved to {}", strip_marks(&self.place)),
+            ),
+            AiKind::Note => ("span", "ai-note", "AI note".to_string()),
+        };
+        let title = if self.tag.is_empty() {
+            label
+        } else {
+            format!("{label} · {}", self.tag)
+        };
+        format!(
+            "<{el} class=\"ai {class}\" title=\"{}\">",
+            escape_html(&title)
+        )
+    }
+
+    fn close(&self) -> &'static str {
+        match self.kind {
+            AiKind::Add => "</ins>",
+            AiKind::Del | AiKind::DelMoved => "</del>",
+            AiKind::Note => "</span>",
+        }
+    }
+}
+
+struct RawMark {
+    kind: AiKind,
+    from: usize,
+    to: usize,
+    tag: String,
+    args: Vec<(usize, usize)>,
+}
+
+fn match_close(b: &[u8], i: usize, open: u8, close: u8) -> Option<usize> {
+    let mut depth = 0usize;
+    let mut j = i;
+    while j < b.len() {
+        let c = b[j];
+        if c == b'\\' {
+            j += 1;
+        } else if c == open {
+            depth += 1;
+        } else if c == close {
+            depth -= 1;
+            if depth == 0 {
+                return Some(j);
+            }
+        }
+        j += 1;
+    }
+    None
+}
+
+fn skip_space(b: &[u8], mut i: usize) -> usize {
+    while i < b.len() && matches!(b[i], b' ' | b'\t' | b'\n') {
+        i += 1;
+    }
+    i
+}
+
+/// The outermost complete AI marks in `t`. Unlike LaTeX, Markdown has no `%` comments, so only
+/// an escaping backslash (`\\AIadd`) disables a mark.
+fn ai_marks(t: &str) -> Vec<RawMark> {
+    let b = t.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while let Some(k) = t[i..].find("\\AI") {
+        let from = i + k;
+        let rest = &t[from + 1..];
+        let (kind, len, nargs) = if rest.starts_with("AIdelmoved") {
+            (AiKind::DelMoved, 10, 2)
+        } else if rest.starts_with("AIadd") {
+            (AiKind::Add, 5, 1)
+        } else if rest.starts_with("AIdel") {
+            (AiKind::Del, 5, 1)
+        } else if rest.starts_with("AInote") {
+            (AiKind::Note, 6, 1)
+        } else {
+            i = from + 3;
+            continue;
+        };
+        let after = from + 1 + len;
+        i = after;
+        if b.get(after)
+            .is_some_and(|c| c.is_ascii_alphabetic() || *c == b'@')
+        {
+            continue;
+        }
+        let slashes = b[..from].iter().rev().take_while(|&&c| c == b'\\').count();
+        if slashes % 2 == 1 {
+            continue;
+        }
+        let mut j = skip_space(b, after);
+        let mut tag = String::new();
+        if b.get(j) == Some(&b'[') {
+            let Some(e) = match_close(b, j, b'[', b']') else {
+                continue;
+            };
+            tag = t[j + 1..e].trim().to_string();
+            j = skip_space(b, e + 1);
+        }
+        let mut args = Vec::new();
+        for a in 0..nargs {
+            if b.get(j) != Some(&b'{') {
+                break;
+            }
+            let Some(e) = match_close(b, j, b'{', b'}') else {
+                break;
+            };
+            args.push((j + 1, e));
+            j = if a + 1 < nargs {
+                skip_space(b, e + 1)
+            } else {
+                e + 1
+            };
+        }
+        if args.len() < nargs {
+            continue;
+        }
+        out.push(RawMark {
+            kind,
+            from,
+            to: j,
+            tag,
+            args,
+        });
+        i = j;
+    }
+    out
+}
+
+/// The source with AI marks replaced by placeholder characters, and a map back to source
+/// offsets for line numbers.
+struct Prepared {
+    text: String,
+    marks: Vec<AiMark>,
+    /// `(offset in text, offset in source)` at the start of each copied run.
+    map: Vec<(usize, usize)>,
+}
+
+impl Prepared {
+    fn new(src: &str) -> Self {
+        let clean: String = src
+            .chars()
+            .map(|c| {
+                if matches!(c, OPEN | SEP | CLOSE) {
+                    '\u{FFFD}'
+                } else {
+                    c
+                }
+            })
+            .collect();
+        let mut p = Prepared {
+            text: String::with_capacity(clean.len()),
+            marks: Vec::new(),
+            map: Vec::new(),
+        };
+        p.rewrite(&clean, 0);
+        p
+    }
+
+    fn copy(&mut self, s: &str, at: usize) {
+        if !s.is_empty() {
+            self.map.push((self.text.len(), at));
+            self.text.push_str(s);
+        }
+    }
+
+    fn sentinel(&mut self, s: &str, at: usize) {
+        self.map.push((self.text.len(), at));
+        self.text.push_str(s);
+    }
+
+    fn rewrite(&mut self, src: &str, base: usize) {
+        let mut pos = 0;
+        for m in ai_marks(src) {
+            self.copy(&src[pos..m.from], base + pos);
+            let idx = self.marks.len();
+            let (bf, bt) = *m.args.last().expect("marks have arguments");
+            self.marks.push(AiMark {
+                kind: m.kind,
+                tag: m.tag,
+                place: if m.args.len() > 1 {
+                    src[m.args[0].0..m.args[0].1].to_string()
+                } else {
+                    String::new()
+                },
+            });
+            self.sentinel(&format!("{OPEN}{idx}{SEP}"), base + m.from);
+            self.rewrite(&src[bf..bt], base + bf);
+            self.sentinel(&CLOSE.to_string(), base + bt);
+            pos = m.to;
+        }
+        self.copy(&src[pos..], base + pos);
+    }
+
+    fn source_offset(&self, off: usize) -> usize {
+        let i = self.map.partition_point(|&(t, _)| t <= off);
+        match i.checked_sub(1).map(|i| self.map[i]) {
+            Some((t, s)) => s + (off - t),
+            None => off,
+        }
+    }
+}
+
+struct Rendered {
+    title: String,
+    html: String,
+    links: BTreeSet<String>,
+    issues: Vec<Issue>,
+}
+
+/// Whether text inside this block is inline content, where AI markup spans can be open.
+fn inline_container(tag: &Tag) -> bool {
+    matches!(
+        tag,
+        Tag::Paragraph
+            | Tag::Heading { .. }
+            | Tag::TableCell
+            | Tag::CodeBlock(_)
+            | Tag::Item
+            | Tag::HtmlBlock
+            | Tag::DefinitionListTitle
+            | Tag::DefinitionListDefinition
+    )
+}
+
+fn is_inline_tag(tag: &Tag) -> bool {
+    matches!(
+        tag,
+        Tag::Emphasis
+            | Tag::Strong
+            | Tag::Strikethrough
+            | Tag::Superscript
+            | Tag::Subscript
+            | Tag::Link { .. }
+            | Tag::Image { .. }
+    )
+}
+
+fn is_inline_end(tag: &TagEnd) -> bool {
+    matches!(
+        tag,
+        TagEnd::Emphasis
+            | TagEnd::Strong
+            | TagEnd::Strikethrough
+            | TagEnd::Superscript
+            | TagEnd::Subscript
+            | TagEnd::Link
+            | TagEnd::Image
+    )
+}
+
+struct Writer<'a> {
+    page: &'a str,
+    index: &'a FileIndex,
+    file_url: &'a dyn Fn(&str) -> String,
+    prep: &'a Prepared,
+    /// Byte offsets of the source's line starts.
+    lines: Vec<usize>,
+    out: Vec<Event<'a>>,
+    /// Inline-container flag for each open block.
+    blocks: Vec<bool>,
+    /// AI marks open in the source, and how many of them are open in the output.
+    ai_open: Vec<usize>,
+    ai_emitted: usize,
+    /// Whether each open link produced an `<a>`.
+    link_stack: Vec<bool>,
+    /// Alt text being collected for an image, and its resolved attributes.
+    image: Option<(String, String, String)>,
+    /// Output index, level, plain text and source offset of the heading being written.
+    heading: Option<(usize, u8, String, usize)>,
+    in_meta: bool,
+    meta: String,
+    first_h1: Option<String>,
+    slugs: HashMap<String, usize>,
+    footnotes: HashMap<String, usize>,
+    links: BTreeSet<String>,
+    issues: Vec<Issue>,
+}
+
+impl<'a> Writer<'a> {
+    fn line(&self, off: usize) -> u32 {
+        let src = self.prep.source_offset(off);
+        self.lines.partition_point(|&l| l <= src) as u32
+    }
+
+    fn html(&mut self, s: String) {
+        self.out
+            .push(Event::InlineHtml(CowStr::Boxed(s.into_boxed_str())));
+    }
+
+    fn marker(&mut self, off: usize) {
+        let line = self.line(off);
+        self.html(format!("<span data-line=\"{line}\"></span>"));
+    }
+
+    fn warn(&mut self, off: usize, message: String) {
+        let line = self.line(off);
+        self.issues.push(Issue {
+            level: "warning".into(),
+            file: Some(self.page.to_string()),
+            line: Some(line),
+            message,
+        });
+    }
+
+    fn close_ai(&mut self) {
+        for i in (0..self.ai_emitted).rev() {
+            let close = self.prep.marks[self.ai_open[i]].close();
+            self.html(close.into());
+        }
+        self.ai_emitted = 0;
+    }
+
+    fn reopen_ai(&mut self) {
+        if !self.blocks.last().copied().unwrap_or(false) {
+            return;
+        }
+        while self.ai_emitted < self.ai_open.len() {
+            let open = self.prep.marks[self.ai_open[self.ai_emitted]].open();
+            self.html(open);
+            self.ai_emitted += 1;
+        }
+    }
+
+    /// Emits text, turning AI placeholders into tags. `code` keeps it inside `<code>`.
+    fn text(&mut self, s: &str) {
+        if let Some((_, _, alt)) = &mut self.image {
+            alt.push_str(&strip_marks(s));
+            return;
+        }
+        if let Some((_, _, h, _)) = &mut self.heading {
+            h.push_str(&strip_marks(s));
+        }
+        let mut rest = s;
+        while let Some(i) = rest.find([OPEN, CLOSE]) {
+            if i > 0 {
+                self.out.push(Event::Text(CowStr::Boxed(rest[..i].into())));
+            }
+            let c = rest[i..].chars().next().unwrap_or(CLOSE);
+            rest = &rest[i + c.len_utf8()..];
+            if c == OPEN {
+                let end = rest.find(SEP).unwrap_or(rest.len());
+                let idx: usize = rest[..end].parse().unwrap_or(usize::MAX);
+                rest = rest.get(end + SEP.len_utf8()..).unwrap_or("");
+                if idx < self.prep.marks.len() {
+                    self.reopen_ai();
+                    self.ai_open.push(idx);
+                    if self.blocks.last().copied().unwrap_or(false) {
+                        let open = self.prep.marks[idx].open();
+                        self.html(open);
+                        self.ai_emitted += 1;
+                    }
+                }
+            } else if let Some(idx) = self.ai_open.pop() {
+                if self.ai_emitted > self.ai_open.len() {
+                    let close = self.prep.marks[idx].close();
+                    self.html(close.into());
+                    self.ai_emitted = self.ai_open.len();
+                }
+            }
+        }
+        if !rest.is_empty() {
+            self.out.push(Event::Text(CowStr::Boxed(rest.into())));
+        }
+    }
+
+    fn link_open(&mut self, off: usize, dest: &str, title: &str, wiki: bool) -> bool {
+        let title = strip_marks(title);
+        let t_attr = if title.is_empty() {
+            String::new()
+        } else {
+            format!(" title=\"{}\"", escape_html(&title))
+        };
+        let tag = match resolve(self.index, self.page, dest, wiki, false) {
+            Target::Page { path, anchor } => {
+                self.links.insert(path.clone());
+                let a = anchor
+                    .map(|a| format!(" data-anchor=\"{}\"", escape_html(&a)))
+                    .unwrap_or_default();
+                format!(
+                    "<a class=\"md-page-link\" href=\"{0}\" data-page=\"{0}\"{a}{t_attr}>",
+                    escape_html(&path)
+                )
+            }
+            Target::File(path) => format!(
+                "<a href=\"{}\" target=\"_blank\" rel=\"noopener\"{t_attr}>",
+                escape_html(&(self.file_url)(&path))
+            ),
+            Target::Anchor(a) => format!(
+                "<a href=\"#{0}\" data-anchor=\"{0}\"{t_attr}>",
+                escape_html(&a)
+            ),
+            Target::External(u) => format!(
+                "<a href=\"{}\" target=\"_blank\" rel=\"noopener noreferrer nofollow\"{t_attr}>",
+                escape_html(&u)
+            ),
+            Target::Broken(p) => {
+                self.warn(off, format!("broken link: no page or file named '{p}'"));
+                format!(
+                    "<a class=\"md-broken\" title=\"{}\">",
+                    escape_html(&format!("No page or file named '{p}'"))
+                )
+            }
+            Target::Unsafe(s) => {
+                self.warn(off, format!("link with a '{s}:' URL removed"));
+                return false;
+            }
+        };
+        self.html(tag);
+        true
+    }
+
+    fn image_src(&mut self, off: usize, dest: &str, wiki: bool) -> Option<String> {
+        match resolve(self.index, self.page, dest, wiki, true) {
+            Target::File(p) | Target::Page { path: p, .. } => Some((self.file_url)(&p)),
+            Target::External(u) => Some(u),
+            Target::Anchor(_) => None,
+            Target::Broken(p) => {
+                self.warn(off, format!("missing image '{p}'"));
+                None
+            }
+            Target::Unsafe(s) => {
+                self.warn(off, format!("image with a '{s}:' URL removed"));
+                None
+            }
+        }
+    }
+
+    fn start(&mut self, tag: Tag<'a>, off: usize) {
+        if self.image.is_some() {
+            return;
+        }
+        if is_inline_tag(&tag) {
+            match tag {
+                Tag::Link {
+                    link_type,
+                    dest_url,
+                    title,
+                    ..
+                } => {
+                    let wiki = matches!(link_type, LinkType::WikiLink { .. });
+                    let emitted = self.link_open(off, &dest_url, &title, wiki);
+                    self.link_stack.push(emitted);
+                }
+                Tag::Image {
+                    link_type,
+                    dest_url,
+                    title,
+                    ..
+                } => {
+                    let wiki = matches!(link_type, LinkType::WikiLink { .. });
+                    let src = self.image_src(off, &dest_url, wiki).unwrap_or_default();
+                    self.image = Some((src, strip_marks(&title), String::new()));
+                }
+                t => self.out.push(Event::Start(t)),
+            }
+            return;
+        }
+        self.close_ai();
+        let inline = inline_container(&tag);
+        match tag {
+            Tag::MetadataBlock(_) => {
+                self.in_meta = true;
+                return;
+            }
+            Tag::Heading { level, .. } => {
+                self.heading = Some((self.out.len(), level as u8, String::new(), off));
+            }
+            Tag::HtmlBlock => self.html("<pre class=\"md-raw\">".into()),
+            Tag::FootnoteDefinition(name) => {
+                let n = self.footnote(&name);
+                self.html(format!(
+                    "<div class=\"footnote-definition\" id=\"md-fn-{}\"><sup class=\"footnote-definition-label\">{n}</sup>",
+                    escape_html(&slugify(&name))
+                ));
+            }
+            t => self.out.push(Event::Start(t)),
+        }
+        self.blocks.push(inline);
+        if inline && self.heading.is_none() {
+            self.marker(off);
+        }
+        self.reopen_ai();
+    }
+
+    fn footnote(&mut self, name: &str) -> usize {
+        let n = self.footnotes.len() + 1;
+        *self.footnotes.entry(name.to_string()).or_insert(n)
+    }
+
+    fn end(&mut self, tag: TagEnd) {
+        if let Some((src, title, alt)) = &self.image {
+            if tag == TagEnd::Image {
+                let t_attr = if title.is_empty() {
+                    String::new()
+                } else {
+                    format!(" title=\"{}\"", escape_html(title))
+                };
+                let html = if src.is_empty() {
+                    format!(
+                        "<span class=\"md-broken\">[{}]</span>",
+                        escape_html(if alt.is_empty() { "image" } else { alt })
+                    )
+                } else {
+                    format!(
+                        "<img src=\"{}\" alt=\"{}\"{t_attr} loading=\"lazy\">",
+                        escape_html(src),
+                        escape_html(alt)
+                    )
+                };
+                self.image = None;
+                self.html(html);
+            }
+            return;
+        }
+        if is_inline_end(&tag) {
+            if tag == TagEnd::Link {
+                if self.link_stack.pop().unwrap_or(false) {
+                    self.html("</a>".into());
+                }
+            } else {
+                self.out.push(Event::End(tag));
+            }
+            return;
+        }
+        if tag == TagEnd::MetadataBlock(pulldown_cmark::MetadataBlockKind::YamlStyle)
+            || tag == TagEnd::MetadataBlock(pulldown_cmark::MetadataBlockKind::PlusesStyle)
+        {
+            self.in_meta = false;
+            return;
+        }
+        self.close_ai();
+        self.blocks.pop();
+        match tag {
+            TagEnd::Heading(_) => {
+                if let Some((at, level, text, start)) = self.heading.take() {
+                    let mut slug = slugify(&text);
+                    let n = self.slugs.entry(slug.clone()).or_insert(0);
+                    if *n > 0 {
+                        slug = format!("{slug}-{n}");
+                    }
+                    *n += 1;
+                    if level == 1 && self.first_h1.is_none() {
+                        self.first_h1 = Some(text.trim().to_string());
+                    }
+                    let line = self.line(start);
+                    let open = format!(
+                        "<h{level} id=\"md-{}\"><span data-line=\"{line}\"></span>",
+                        escape_html(&slug)
+                    );
+                    self.out
+                        .insert(at, Event::InlineHtml(CowStr::Boxed(open.into_boxed_str())));
+                    self.html(format!("</h{level}>"));
+                }
+            }
+            TagEnd::HtmlBlock => self.html("</pre>".into()),
+            TagEnd::FootnoteDefinition => self.html("</div>".into()),
+            t => self.out.push(Event::End(t)),
+        }
+        self.reopen_ai();
+    }
+
+    fn event(&mut self, ev: Event<'a>, range: std::ops::Range<usize>) {
+        match ev {
+            Event::Start(tag) => self.start(tag, range.start),
+            Event::End(tag) => self.end(tag),
+            Event::Text(t) if self.in_meta => self.meta.push_str(&t),
+            Event::Text(t) | Event::Html(t) | Event::InlineHtml(t) => self.text(&t),
+            Event::Code(c) => {
+                if self.image.is_some() {
+                    self.text(&c);
+                    return;
+                }
+                self.html("<code>".into());
+                self.text(&c);
+                self.html("</code>".into());
+            }
+            Event::InlineMath(m) => self.out.push(Event::InlineMath(strip_marks(&m).into())),
+            Event::DisplayMath(m) => self.out.push(Event::DisplayMath(strip_marks(&m).into())),
+            Event::FootnoteReference(name) => {
+                let n = self.footnote(&name);
+                self.html(format!(
+                    "<sup class=\"footnote-reference\"><a href=\"#md-fn-{0}\" data-anchor=\"md-fn-{0}\">{n}</a></sup>",
+                    escape_html(&slugify(&name))
+                ));
+            }
+            Event::SoftBreak | Event::HardBreak => {
+                if self.image.is_some() {
+                    self.text(" ");
+                    return;
+                }
+                self.out.push(ev);
+                if self.heading.is_none() {
+                    self.marker(range.end);
+                }
+            }
+            Event::Rule | Event::TaskListMarker(_) => self.out.push(ev),
+        }
+    }
+}
+
+/// `title:` from YAML front matter, without quotes.
+fn meta_title(meta: &str) -> Option<String> {
+    meta.lines().find_map(|l| {
+        let v = l.strip_prefix("title:")?.trim();
+        let v = v
+            .strip_prefix('"')
+            .and_then(|v| v.strip_suffix('"'))
+            .or_else(|| v.strip_prefix('\'').and_then(|v| v.strip_suffix('\'')))
+            .unwrap_or(v);
+        (!v.is_empty()).then(|| v.to_string())
+    })
+}
+
+fn render_page(
+    path: &str,
+    src: &str,
+    index: &FileIndex,
+    file_url: &dyn Fn(&str) -> String,
+) -> Rendered {
+    let prep = Prepared::new(src);
+    let mut lines = vec![0];
+    lines.extend(src.match_indices('\n').map(|(i, _)| i + 1));
+    let opts = Options::ENABLE_TABLES
+        | Options::ENABLE_FOOTNOTES
+        | Options::ENABLE_STRIKETHROUGH
+        | Options::ENABLE_TASKLISTS
+        | Options::ENABLE_YAML_STYLE_METADATA_BLOCKS
+        | Options::ENABLE_MATH
+        | Options::ENABLE_WIKILINKS;
+    let mut w = Writer {
+        page: path,
+        index,
+        file_url,
+        prep: &prep,
+        lines,
+        out: Vec::new(),
+        blocks: Vec::new(),
+        ai_open: Vec::new(),
+        ai_emitted: 0,
+        link_stack: Vec::new(),
+        image: None,
+        heading: None,
+        in_meta: false,
+        meta: String::new(),
+        first_h1: None,
+        slugs: HashMap::new(),
+        footnotes: HashMap::new(),
+        links: BTreeSet::new(),
+        issues: Vec::new(),
+    };
+    for (ev, range) in Parser::new_ext(&prep.text, opts).into_offset_iter() {
+        w.event(ev, range);
+    }
+    w.close_ai();
+    let mut html = String::new();
+    pulldown_cmark::html::push_html(&mut html, w.out.into_iter());
+    Rendered {
+        title: meta_title(&w.meta)
+            .or(w.first_h1.filter(|t| !t.is_empty()))
+            .unwrap_or_else(|| stem(path)),
+        html,
+        links: w.links,
+        issues: w.issues,
+    }
+}
+
+/// Reads and renders a project's pages (blocking).
+fn build_site(src: &std::path::Path, project: &str) -> Site {
+    let mut files = Vec::new();
+    let mut sources = Vec::new();
+    let mut skipped = Vec::new();
+    for (rel, full, meta) in crate::files::walk(src) {
+        if !meta.is_file() {
+            continue;
+        }
+        if is_page(&rel) {
+            if meta.len() > MAX_PAGE_BYTES {
+                skipped.push(rel.clone());
+            } else if let Ok(text) = std::fs::read_to_string(&full) {
+                sources.push((rel.clone(), text));
+            }
+        }
+        files.push(rel);
+    }
+    files.sort();
+    sources.sort();
+    let url = |p: &str| format!("/api/projects/{project}/file?path={}", encode_component(p));
+    let mut site = render_site(&files, &sources, &url);
+    for s in skipped {
+        site.issues.push(Issue {
+            level: "warning".into(),
+            file: Some(s),
+            line: None,
+            message: "page larger than 4 MiB, not rendered".into(),
+        });
+    }
+    site
+}
+
+/// Renders the project and returns the compile result for `main`, the page to show.
+pub async fn compile(state: &SharedState, id: &str, main: &str) -> AppResult<Value> {
+    let started = std::time::Instant::now();
+    let src = state.cfg.project_dir(id);
+    let build = state.cfg.project_build_dir(id);
+    let site = {
+        let lock = state.project_lock(id);
+        let _g = lock.lock().await;
+        if let Some(room) = state.hub.get(id) {
+            room.flush_locked().await?;
+        }
+        let pid = id.to_string();
+        tokio::task::spawn_blocking(move || build_site(&src, &pid))
+            .await
+            .map_err(anyhow::Error::from)?
+    };
+    tokio::fs::create_dir_all(&build).await?;
+    let tmp = build.join(format!("{SITE_FILE}.tmp"));
+    tokio::fs::write(
+        &tmp,
+        serde_json::to_vec(&site).map_err(anyhow::Error::from)?,
+    )
+    .await?;
+    tokio::fs::rename(&tmp, build.join(SITE_FILE)).await?;
+    let elapsed = started.elapsed().as_millis() as u64;
+    let links: usize = site.pages.iter().map(|p| p.links.len()).sum();
+    let log = format!(
+        "Rendered {} page(s) with {links} link(s) between them; {} warning(s).\n{}",
+        site.pages.len(),
+        site.issues.len(),
+        site.issues
+            .iter()
+            .map(|i| format!(
+                "{}:{}: {}\n",
+                i.file.as_deref().unwrap_or(""),
+                i.line.unwrap_or(0),
+                i.message
+            ))
+            .collect::<String>()
+    );
+    state.metrics.record_compile("success", elapsed);
+    Ok(json!({
+        "status": "success",
+        "durationMs": elapsed,
+        "pdf": null,
+        "issues": site.issues,
+        "log": log,
+        "synctex": false,
+        "mainFile": main,
+        "markdown": {
+            "page": site.page(main).map(|p| site.page_json(p)),
+            "pages": site.pages.iter().map(|p| json!({ "path": p.path, "title": p.title })).collect::<Vec<_>>(),
+        },
+    }))
+}
+
+#[derive(Deserialize)]
+pub struct PageQuery {
+    path: String,
+}
+
+/// One page of the last build, for following links in the preview without a rebuild.
+pub async fn page(
+    State(state): State<SharedState>,
+    user: User,
+    Path(id): Path<String>,
+    Query(q): Query<PageQuery>,
+) -> AppResult<Json<Value>> {
+    state.require(&id, user.id, Role::Viewer).await?;
+    let path = clean_rel_path(&q.path)?;
+    let bytes = tokio::fs::read(state.cfg.project_build_dir(&id).join(SITE_FILE))
+        .await
+        .map_err(|_| AppError::not_found())?;
+    let site: Site = serde_json::from_slice(&bytes).map_err(anyhow::Error::from)?;
+    let page = site.page(&path).ok_or_else(AppError::not_found)?;
+    Ok(Json(site.page_json(page)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn site(pages: &[(&str, &str)], extra: &[&str]) -> Site {
+        let mut files: Vec<String> = pages.iter().map(|(p, _)| p.to_string()).collect();
+        files.extend(extra.iter().map(|s| s.to_string()));
+        let sources: Vec<(String, String)> = pages
+            .iter()
+            .map(|(p, t)| (p.to_string(), t.to_string()))
+            .collect();
+        render_site(&files, &sources, &|p| {
+            format!("/f?path={}", encode_component(p))
+        })
+    }
+
+    fn html(src: &str) -> String {
+        site(&[("page.md", src)], &[]).pages[0].html.clone()
+    }
+
+    #[test]
+    fn wiki_links_resolve_and_backlinks_follow() {
+        let s = site(
+            &[
+                (
+                    "index.md",
+                    "# Home\nSee [[hello-world]], [[Notes/Ideas|ideas]] and [[about#Who I am]].",
+                ),
+                (
+                    "posts/hello-world.md",
+                    "# Hello\nBack to [home](../index.md).",
+                ),
+                ("Notes/Ideas.md", "Ideas"),
+                ("about.md", "---\ntitle: \"About me\"\n---\n## Who I am\n"),
+            ],
+            &[],
+        );
+        let index = s.page("index.md").unwrap();
+        assert_eq!(index.title, "Home");
+        assert_eq!(
+            index.links,
+            ["Notes/Ideas.md", "about.md", "posts/hello-world.md"]
+        );
+        assert!(
+            index.html.contains(r#"data-page="posts/hello-world.md""#),
+            "{}",
+            index.html
+        );
+        assert!(
+            index.html.contains(r#"data-anchor="md-who-i-am""#),
+            "{}",
+            index.html
+        );
+        assert!(index.html.contains(">ideas</a>"));
+        let post = s.page("posts/hello-world.md").unwrap();
+        assert_eq!(post.links, ["index.md"]);
+        assert_eq!(post.backlinks, ["index.md"]);
+        assert_eq!(s.page("about.md").unwrap().title, "About me");
+        assert!(
+            s.page("about.md")
+                .unwrap()
+                .html
+                .contains(r#"<h2 id="md-who-i-am">"#)
+        );
+        assert_eq!(
+            s.page("index.md").unwrap().backlinks,
+            ["posts/hello-world.md"]
+        );
+        assert!(s.issues.is_empty(), "{:?}", s.issues);
+        let j = s.page_json(post);
+        assert_eq!(j["backlinks"][0]["title"], "Home");
+    }
+
+    #[test]
+    fn wiki_links_by_name_slug_and_relative_path() {
+        let idx = FileIndex::new(&[
+            "a/x.md".into(),
+            "b/x.md".into(),
+            "deep/My Page.md".into(),
+            "img/pic.png".into(),
+        ]);
+        assert_eq!(idx.wiki("b", "x").as_deref(), Some("b/x.md"));
+        assert_eq!(idx.wiki("", "x").as_deref(), Some("a/x.md"));
+        assert_eq!(idx.wiki("", "my page").as_deref(), Some("deep/My Page.md"));
+        assert_eq!(idx.wiki("", "my-page").as_deref(), Some("deep/My Page.md"));
+        assert_eq!(idx.wiki("", "pic.png").as_deref(), Some("img/pic.png"));
+        assert_eq!(idx.wiki("", "nothing"), None);
+    }
+
+    #[test]
+    fn broken_links_are_warnings_with_lines() {
+        let s = site(
+            &[("p.md", "one\n\ntwo [[missing]]\nthree [x](gone.md)")],
+            &[],
+        );
+        let lines: Vec<_> = s
+            .issues
+            .iter()
+            .map(|i| (i.line, i.level.as_str()))
+            .collect();
+        assert_eq!(lines, [(Some(3), "warning"), (Some(4), "warning")]);
+        assert!(s.pages[0].html.contains("md-broken"));
+        assert!(s.pages[0].links.is_empty());
+    }
+
+    #[test]
+    fn output_is_inert() {
+        let h = html(
+            "<script>alert(1)</script>\n\nHi <img src=x onerror=alert(1)> [a](javascript:alert(1)) \
+             [b](JaVaScRiPt:x) ![c](data:text/html,x) [d](https://ok.example/?q=\"x)",
+        );
+        assert!(!h.contains("<script"), "{h}");
+        assert!(!h.contains("<img src=x"), "{h}");
+        assert!(h.contains("&lt;script&gt;"), "{h}");
+        assert!(!h.to_lowercase().contains("javascript:"), "{h}");
+        assert!(!h.contains("data:text"), "{h}");
+        assert!(
+            h.contains(r#"href="https://ok.example/?q=%22x""#) || h.contains("&quot;x"),
+            "{h}"
+        );
+        assert!(h.contains(r#"rel="noopener noreferrer nofollow""#), "{h}");
+        let s = site(&[("p.md", "[a](javascript:alert(1))")], &[]);
+        assert_eq!(s.issues.len(), 1);
+    }
+
+    #[test]
+    fn images_point_at_project_files() {
+        let s = site(
+            &[(
+                "posts/p.md",
+                "![a pic](<../img/a b.png>) ![[a b.png]] ![x](nope.png)",
+            )],
+            &["img/a b.png"],
+        );
+        let h = &s.pages[0].html;
+        assert_eq!(
+            h.matches(r#"src="/f?path=img/a%20b.png""#).count(),
+            2,
+            "{h}"
+        );
+        assert!(h.contains(r#"alt="a pic""#));
+        assert_eq!(s.issues.len(), 1);
+    }
+
+    #[test]
+    fn line_markers_follow_the_source() {
+        let h = html("# Title\n\npara one\nstill para\n\n- item\n- item2\n\n```\ncode\n```\n");
+        for n in [1, 3, 4, 6, 7, 9] {
+            assert!(h.contains(&format!(r#"data-line="{n}""#)), "line {n}: {h}");
+        }
+        let h = html("---\ntitle: T\n---\n\nText");
+        assert!(h.contains(r#"data-line="5""#), "{h}");
+        assert!(!h.contains("title: T"), "{h}");
+    }
+
+    #[test]
+    fn ids_are_prefixed_and_unique() {
+        let h = html("# A\n# A\nNote[^1]\n\n[^1]: The note");
+        assert!(
+            h.contains(r#"id="md-a""#) && h.contains(r#"id="md-a-1""#),
+            "{h}"
+        );
+        assert!(
+            h.contains(r##"href="#md-fn-1""##) && h.contains(r#"id="md-fn-1""#),
+            "{h}"
+        );
+    }
+
+    #[test]
+    fn ai_markup_renders_as_edits() {
+        let h = html(r"Keep \AIadd[gpt]{**new** text} and \AIdel{old} \AInote{check}.");
+        assert!(h.contains(r#"<ins class="ai ai-add" title="AI addition · gpt"><strong>new</strong> text</ins>"#), "{h}");
+        assert!(
+            h.contains(r#"<del class="ai ai-del" title="AI deletion">old</del>"#),
+            "{h}"
+        );
+        assert!(
+            h.contains(r#"<span class="ai ai-note" title="AI note">check</span>"#),
+            "{h}"
+        );
+        assert!(!h.contains('\u{E000}') && !h.contains("AIadd"), "{h}");
+    }
+
+    #[test]
+    fn ai_markup_spanning_blocks_stays_balanced() {
+        let h = html("\\AIdelmoved[x]{Section 2}{First para.\n\nSecond para.}\n\nAfter.");
+        assert_eq!(
+            h.matches("<del").count(),
+            h.matches("</del>").count(),
+            "{h}"
+        );
+        assert!(h.contains("First para.</del>"), "{h}");
+        assert!(h.contains(r#"title="AI: moved to Section 2 · x""#), "{h}");
+        assert!(
+            h.contains("<p><span data-line=\"5\"></span>After.</p>"),
+            "{h}"
+        );
+        let h = html("\\AIadd{# Heading\n\n- a\n- b}");
+        assert_eq!(
+            h.matches("<ins").count(),
+            h.matches("</ins>").count(),
+            "{h}"
+        );
+    }
+
+    #[test]
+    fn ai_markup_edge_cases() {
+        assert!(html(r"\\AIadd{x}").contains("AIadd{x}"));
+        assert!(html(r"\AIaddition{x}").contains("AIaddition"));
+        let h = html(r"\AIadd{outer \AIdel{inner} end} `\AInote{c}`");
+        assert!(h.contains(r#"<ins class="ai ai-add" title="AI addition">outer <del class="ai ai-del" title="AI deletion">inner</del> end</ins>"#), "{h}");
+        assert!(
+            h.contains(r#"<code><span class="ai ai-note" title="AI note">c</span></code>"#),
+            "{h}"
+        );
+        let h = html("a \u{E000}0\u{E001}b\u{E002} [[x\u{E000}]]");
+        assert!(
+            !h.contains("<ins") && !h.contains("<del") && !h.contains('\u{E000}'),
+            "{h}"
+        );
+        let h = html("Line one\n\\AIadd{added\nline} three\nfour");
+        assert!(h.contains(r#"data-line="4""#), "{h}");
+    }
+
+    #[test]
+    fn paths_and_schemes() {
+        assert_eq!(join_path("a/b", "../c.md").as_deref(), Some("a/c.md"));
+        assert_eq!(join_path("a", "/c.md").as_deref(), Some("c.md"));
+        assert_eq!(join_path("", "../x"), None);
+        assert_eq!(scheme("mailto:x@y").as_deref(), Some("mailto"));
+        assert_eq!(scheme("dir/a:b.md"), None);
+        assert_eq!(slugify("Hello, World!  2"), "hello-world--2");
+        assert_eq!(encode_component("a b/é&"), "a%20b/%C3%A9%26");
+        assert_eq!(meta_title("date: x\ntitle: 'Hi'\n").as_deref(), Some("Hi"));
+    }
+}
