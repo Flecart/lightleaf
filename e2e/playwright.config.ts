@@ -8,6 +8,7 @@ const port = Number(process.env.E2E_PORT ?? 18181);
  */
 export default defineConfig({
   testDir: './tests',
+  globalSetup: './global-setup.ts',
   workers: 1,
   timeout: 60_000,
   expect: { timeout: 15_000 },
