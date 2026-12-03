@@ -70,8 +70,8 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
   const [cursorLine, setCursorLine] = useState(1);
   const [mdPage, setMdPage] = useState<MdPage | null>(null);
   const [mdPages, setMdPages] = useState<MdRef[]>([]);
-  const [mdHighlight, setMdHighlight] = useState<{ line: number; nonce: number } | null>(null);
-  const [mdAnchor, setMdAnchor] = useState<{ id: string; nonce: number } | null>(null);
+  const [mdHighlight, setMdHighlight] = useState<{ path: string; line: number; nonce: number } | null>(null);
+  const [mdAnchor, setMdAnchor] = useState<{ path: string; id: string; nonce: number } | null>(null);
 
   const [layout, setLayout] = usePref<Layout>('ll-layout', 'split');
   const [split, setSplit] = usePref('ll-split', 50);
@@ -157,7 +157,7 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
     get<MdPage>(`/api/projects/${pid}/markdown?path=${encodeURIComponent(path)}`)
       .then((pg) => {
         setMdPage(pg);
-        if (anchor) setMdAnchor({ id: anchor, nonce: Date.now() });
+        if (anchor) setMdAnchor({ path, id: anchor, nonce: Date.now() });
       })
       .catch(() => {});
   };
@@ -448,7 +448,7 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
     if (layout === 'editor') setLayout('split');
     const line = editorHandle.current?.cursorLine() ?? cursorLine;
     if (mdPageRef.current?.path !== path) showPage(path);
-    setMdHighlight({ line, nonce: Date.now() });
+    setMdHighlight({ path, line, nonce: Date.now() });
   };
 
   const mdFromPreview = () => {
