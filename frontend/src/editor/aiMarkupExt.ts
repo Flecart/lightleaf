@@ -133,13 +133,13 @@ const panelExt = showPanel.compute([marksField], (s) => (s.field(marksField).len
 
 const theme = EditorView.baseTheme({
   '.cm-ai-syntax': { opacity: '0.55' },
-  '&light .cm-ai-add.cm-ai-body': { backgroundColor: 'rgba(200, 0, 160, 0.10)', color: '#8a0070' },
-  '&dark .cm-ai-add.cm-ai-body': { backgroundColor: 'rgba(255, 90, 220, 0.14)', color: '#ff9be8' },
-  '.cm-ai-del.cm-ai-body, .cm-ai-delmoved.cm-ai-body': { textDecoration: 'line-through', textDecorationColor: '#d33' },
-  '&light .cm-ai-del.cm-ai-body, &light .cm-ai-delmoved.cm-ai-body': { backgroundColor: 'rgba(220, 40, 40, 0.08)' },
-  '&dark .cm-ai-del.cm-ai-body, &dark .cm-ai-delmoved.cm-ai-body': { backgroundColor: 'rgba(255, 80, 80, 0.12)' },
-  '&light .cm-ai-note.cm-ai-body': { backgroundColor: 'rgba(120, 60, 200, 0.10)', fontStyle: 'italic' },
-  '&dark .cm-ai-note.cm-ai-body': { backgroundColor: 'rgba(170, 120, 255, 0.14)', fontStyle: 'italic' },
+  '&light .cm-ai-add.cm-ai-body': { backgroundColor: 'rgba(47, 111, 143, 0.10)', color: '#2F6F8F' },
+  '&dark .cm-ai-add.cm-ai-body': { backgroundColor: 'rgba(110, 170, 200, 0.14)', color: '#8FC0D8' },
+  '.cm-ai-del.cm-ai-body, .cm-ai-delmoved.cm-ai-body': { textDecoration: 'line-through' },
+  '&light .cm-ai-del.cm-ai-body, &light .cm-ai-delmoved.cm-ai-body': { backgroundColor: 'rgba(168, 87, 79, 0.08)', color: '#A8574F' },
+  '&dark .cm-ai-del.cm-ai-body, &dark .cm-ai-delmoved.cm-ai-body': { backgroundColor: 'rgba(220, 130, 120, 0.12)', color: '#E0A097' },
+  '&light .cm-ai-note.cm-ai-body': { backgroundColor: 'rgba(123, 108, 150, 0.10)', color: '#7B6C96', fontStyle: 'italic' },
+  '&dark .cm-ai-note.cm-ai-body': { backgroundColor: 'rgba(170, 155, 200, 0.14)', color: '#BBAED6', fontStyle: 'italic' },
   '.cm-ai-btns': {
     display: 'inline-flex', alignItems: 'center', gap: '2px', margin: '0 3px 0 1px', padding: '0 2px',
     borderRadius: '4px', fontFamily: 'system-ui, sans-serif', fontSize: '0.78em', verticalAlign: 'baseline',
