@@ -3,6 +3,7 @@ import { del, get, post, PublicConfig, timeAgo, User } from '../api';
 import { Icon, toast, TopBar } from '../ui';
 import { UserMenu } from './UserMenu';
 import { LatexSuiteCard } from './LatexSuiteSettings';
+import { ReviewMarkupCard } from './ReviewMarkupSettings';
 
 interface Session {
   id: number;
@@ -127,6 +128,8 @@ export function SettingsPage(props: { user: User; config: PublicConfig; onLogout
         </section>
 
         <LatexSuiteCard />
+
+        <ReviewMarkupCard />
 
         <section class="card">
           <h2><Icon name="shield" /> Active sessions</h2>
