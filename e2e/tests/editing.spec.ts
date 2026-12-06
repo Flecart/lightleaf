@@ -69,3 +69,15 @@ for (const template of ['latex', 'markdown']) {
     await expect(activeLine(page)).toHaveText('');
   });
 }
+
+test('lines that are only a comment get their own style', async ({ page }) => {
+  await openNewProject(page, 'latex');
+  await clearEditor(page);
+  await page.keyboard.insertText('% a comment\ntext % trailing\n  % indented\n50\\% off\n');
+  await expect(page.locator('.cm-comment-line')).toHaveText(['% a comment', '  % indented']);
+
+  await openNewProject(page, 'markdown');
+  await clearEditor(page);
+  await page.keyboard.insertText('<!-- one line -->\ntext <!-- inline -->\n<!--\nspans lines\n-->\nafter\n');
+  await expect(page.locator('.cm-comment-line')).toHaveText(['<!-- one line -->', '<!--', 'spans lines', '-->']);
+});
