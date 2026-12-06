@@ -1,19 +1,24 @@
-// Editor UI for AI edit markup (\AIadd, \AIdel, \AIdelmoved, \AInote) and human \ANG comments (see aiMarkup.ts):
+// Editor UI for review markup (AI edits and comments; which macros is per-account, see markupRules.ts):
 // highlights each mark, puts accept/reject buttons in front of it, and shows a panel with a count,
 // navigation and accept all / reject all. Edits go through normal transactions, so they sync and undo.
 import { EditorState, Extension, Facet, RangeSetBuilder, StateField } from '@codemirror/state';
 import { Decoration, EditorView, Panel, showPanel, WidgetType } from '@codemirror/view';
 import { AIMark, findAIMarks, resolveAll, resolveMark } from './aiMarkup';
+import { DEFAULT_RULES, MarkRule } from './markupRules';
 
 /** Whether the document is LaTeX (where `%` starts a comment) rather than Markdown. */
 const latexSource = Facet.define<boolean, boolean>({ combine: (v) => v[0] ?? true });
 
-const marksField = StateField.define<AIMark[]>({
-  create: (s) => findAIMarks(s.doc.toString(), s.facet(latexSource)),
-  update: (marks, tr) => (tr.docChanged ? findAIMarks(tr.state.doc.toString(), tr.state.facet(latexSource)) : marks),
-});
+/** The active markup rules (the last one provided wins, so a reconfigure replaces them). */
+const markRules = Facet.define<MarkRule[], MarkRule[]>({ combine: (v) => v[v.length - 1] ?? DEFAULT_RULES });
 
-const LABEL: Record<AIMark['kind'], string> = { add: 'AI add', del: 'AI delete', delmoved: 'AI moved', note: 'AI note', comment: 'Comment' };
+const scan = (s: EditorState) => findAIMarks(s.doc.toString(), s.facet(latexSource), s.facet(markRules));
+
+const marksField = StateField.define<AIMark[]>({
+  create: scan,
+  update: (marks, tr) =>
+    tr.docChanged || tr.startState.facet(markRules) !== tr.state.facet(markRules) ? scan(tr.state) : marks,
+});
 
 /** Resolve the mark that starts at `from` (looked up again, since the document may have changed). */
 function resolveAt(view: EditorView, from: number, accept: boolean): boolean {
@@ -28,7 +33,7 @@ function resolveAt(view: EditorView, from: number, accept: boolean): boolean {
 function resolveEverything(view: EditorView, accept: boolean) {
   if (view.state.readOnly) return;
   for (let pass = 0; pass < 20; pass++) {
-    const changes = resolveAll(view.state.doc.toString(), accept, view.state.facet(latexSource));
+    const changes = resolveAll(view.state.doc.toString(), accept, view.state.facet(latexSource), view.state.facet(markRules));
     if (!changes.length) return;
     view.dispatch({ changes, userEvent: accept ? 'input.ai.accept' : 'delete.ai.reject' });
   }
@@ -39,14 +44,14 @@ class ButtonsWidget extends WidgetType {
     super();
   }
   eq(o: ButtonsWidget) {
-    return o.mark.from === this.mark.from && o.mark.kind === this.mark.kind && o.mark.tag === this.mark.tag && o.readOnly === this.readOnly;
+    return o.mark.from === this.mark.from && o.mark.rule === this.mark.rule && o.mark.tag === this.mark.tag && o.readOnly === this.readOnly;
   }
   toDOM(view: EditorView) {
     const wrap = document.createElement('span');
     wrap.className = `cm-ai-btns cm-ai-btns-${this.mark.kind}`;
     const label = document.createElement('span');
     label.className = 'cm-ai-label';
-    label.textContent = this.mark.tag ? `${LABEL[this.mark.kind]} · ${this.mark.tag}` : LABEL[this.mark.kind];
+    label.textContent = this.mark.tag ? `${this.mark.rule.label} · ${this.mark.tag}` : this.mark.rule.label;
     if (this.mark.where) label.title = `Moved to ${this.mark.where}`;
     wrap.append(label);
     if (this.readOnly) return wrap;
@@ -64,7 +69,7 @@ class ButtonsWidget extends WidgetType {
       wrap.append(b);
     };
     if (this.mark.kind === 'note' || this.mark.kind === 'comment') {
-      button('✓', `Resolve: remove the ${this.mark.kind}`, true, 'cm-ai-accept');
+      button('✓', `Resolve: remove the ${this.mark.rule.label}`, true, 'cm-ai-accept');
     } else {
       const keeps = this.mark.kind === 'add' ? 'keep the new text' : 'remove the text';
       const undoes = this.mark.kind === 'add' ? 'drop the new text' : 'keep the text';
@@ -78,15 +83,33 @@ class ButtonsWidget extends WidgetType {
   }
 }
 
+/** Mark decorations per rule and part, cached per rule object (rules are replaced, never mutated). */
+const markDecos = new WeakMap<MarkRule, { syntax: Decoration; body: Decoration }>();
+
+function decosFor(rule: MarkRule) {
+  let d = markDecos.get(rule);
+  if (!d) {
+    // keep: colours reach CSS only through these variables, and markupRules.ts admits only hex values.
+    const style = `--cm-ai-c: ${rule.color}; --cm-ai-cd: ${rule.darkColor}`;
+    d = {
+      syntax: Decoration.mark({ class: `cm-ai-${rule.action} cm-ai-syntax`, attributes: { style } }),
+      body: Decoration.mark({ class: `cm-ai-${rule.action} cm-ai-body`, attributes: { style } }),
+    };
+    markDecos.set(rule, d);
+  }
+  return d;
+}
+
 const decorations = EditorView.decorations.compute([marksField, EditorState.readOnly], (state) => {
   const b = new RangeSetBuilder<Decoration>();
   const ro = state.readOnly;
   for (const m of state.field(marksField)) {
+    const d = decosFor(m.rule);
     b.add(m.from, m.from, Decoration.widget({ widget: new ButtonsWidget(m, ro), side: -1 }));
     // Highlight the macro name/arguments faintly and the text that the decision is about strongly.
-    if (m.from < m.body.from) b.add(m.from, m.body.from, Decoration.mark({ class: `cm-ai-${m.kind} cm-ai-syntax` }));
-    if (m.body.from < m.body.to) b.add(m.body.from, m.body.to, Decoration.mark({ class: `cm-ai-${m.kind} cm-ai-body` }));
-    if (m.body.to < m.to) b.add(m.body.to, m.to, Decoration.mark({ class: `cm-ai-${m.kind} cm-ai-syntax` }));
+    if (m.from < m.body.from) b.add(m.from, m.body.from, d.syntax);
+    if (m.body.from < m.body.to) b.add(m.body.from, m.body.to, d.body);
+    if (m.body.to < m.to) b.add(m.body.to, m.to, d.syntax);
   }
   return b.finish();
 });
@@ -114,8 +137,8 @@ function panel(view: EditorView): Panel {
   };
   const prev = btn('‹', 'Previous AI edit', () => jump(view, -1));
   const next = btn('›', 'Next AI edit', () => jump(view, 1));
-  const acceptAll = btn('Accept all', 'Keep every \\AIadd, apply every \\AIdel, remove every \\AInote and \\ANG comment in this file', () => resolveEverything(view, true));
-  const rejectAll = btn('Reject all', 'Drop every \\AIadd, restore every \\AIdel, remove every \\AInote and \\ANG comment in this file', () => resolveEverything(view, false));
+  const acceptAll = btn('Accept all', 'Keep every addition, apply every deletion, remove every note and comment in this file', () => resolveEverything(view, true));
+  const rejectAll = btn('Reject all', 'Drop every addition, restore every deletion, remove every note and comment in this file', () => resolveEverything(view, false));
   acceptAll.className = 'cm-ai-accept';
   rejectAll.className = 'cm-ai-reject';
   dom.append(count, prev, next, acceptAll, rejectAll);
@@ -138,15 +161,10 @@ const panelExt = showPanel.compute([marksField], (s) => (s.field(marksField).len
 
 const theme = EditorView.baseTheme({
   '.cm-ai-syntax': { opacity: '0.55' },
-  '&light .cm-ai-add.cm-ai-body': { backgroundColor: 'rgba(47, 111, 143, 0.10)', color: '#2F6F8F' },
-  '&dark .cm-ai-add.cm-ai-body': { backgroundColor: 'rgba(110, 170, 200, 0.14)', color: '#8FC0D8' },
+  '&light .cm-ai-body': { color: 'var(--cm-ai-c)', backgroundColor: 'color-mix(in srgb, var(--cm-ai-c) 10%, transparent)' },
+  '&dark .cm-ai-body': { color: 'var(--cm-ai-cd)', backgroundColor: 'color-mix(in srgb, var(--cm-ai-cd) 14%, transparent)' },
   '.cm-ai-del.cm-ai-body, .cm-ai-delmoved.cm-ai-body': { textDecoration: 'line-through' },
-  '&light .cm-ai-del.cm-ai-body, &light .cm-ai-delmoved.cm-ai-body': { backgroundColor: 'rgba(168, 87, 79, 0.08)', color: '#A8574F' },
-  '&dark .cm-ai-del.cm-ai-body, &dark .cm-ai-delmoved.cm-ai-body': { backgroundColor: 'rgba(220, 130, 120, 0.12)', color: '#E0A097' },
-  '&light .cm-ai-note.cm-ai-body': { backgroundColor: 'rgba(123, 108, 150, 0.10)', color: '#7B6C96', fontStyle: 'italic' },
-  '&dark .cm-ai-note.cm-ai-body': { backgroundColor: 'rgba(170, 155, 200, 0.14)', color: '#BBAED6', fontStyle: 'italic' },
-  '&light .cm-ai-comment.cm-ai-body': { backgroundColor: 'rgba(154, 123, 47, 0.12)', color: '#8A6A1F', fontStyle: 'italic' },
-  '&dark .cm-ai-comment.cm-ai-body': { backgroundColor: 'rgba(216, 190, 122, 0.14)', color: '#D8BE7A', fontStyle: 'italic' },
+  '.cm-ai-note.cm-ai-body, .cm-ai-comment.cm-ai-body': { fontStyle: 'italic' },
   '.cm-ai-btns': {
     display: 'inline-flex', alignItems: 'center', gap: '2px', margin: '0 3px 0 1px', padding: '0 2px',
     borderRadius: '4px', fontFamily: 'system-ui, sans-serif', fontSize: '0.78em', verticalAlign: 'baseline',
@@ -173,9 +191,10 @@ const theme = EditorView.baseTheme({
   '.cm-ai-panel button:disabled': { opacity: '0.4', cursor: 'default' },
 });
 
-/** AI edit markup support, for LaTeX and Markdown sources. */
-export function aiMarkup(path: string): Extension {
-  if (/\.(tex|ltx)$/i.test(path)) return [marksField, decorations, panelExt, theme];
-  if (/\.(md|markdown)$/i.test(path)) return [latexSource.of(false), marksField, decorations, panelExt, theme];
+/** Review markup support, for LaTeX and Markdown sources, with the given rules (default: AI edits and \ANG). */
+export function aiMarkup(path: string, rules: MarkRule[] = DEFAULT_RULES): Extension {
+  const base = [markRules.of(rules), marksField, decorations, panelExt, theme];
+  if (/\.(tex|ltx)$/i.test(path)) return base;
+  if (/\.(md|markdown)$/i.test(path)) return [latexSource.of(false), ...base];
   return [];
 }
