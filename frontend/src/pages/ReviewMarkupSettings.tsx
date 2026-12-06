@@ -12,6 +12,7 @@ function parse(text: string): { value: { rules: unknown } | null; rules: number;
   } catch (e: any) {
     return { value: null, rules: 0, warnings: [`Not valid JSON: ${e.message}`] };
   }
+  if (!Array.isArray(list)) return { value: null, rules: 0, warnings: ['Expected a JSON list of rules: [ {…}, {…} ]'] };
   const compiled = compileRules({ rules: list });
   return { value: { rules: list }, rules: compiled.rules.length, warnings: compiled.warnings };
 }
