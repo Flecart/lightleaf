@@ -3,10 +3,11 @@
 //   \AIdel[tag]{text}               accept -> nothing, reject -> text
 //   \AIdelmoved[tag]{where}{block}  accept -> nothing, reject -> block
 //   \AInote[tag]{text}              resolve -> nothing
+//   \ANG[tag]{text}                 human comment; resolve -> nothing
 // Markdown files use the same macros; there `%` does not start a comment.
 // Pure functions (no CodeMirror) so they can be tested in isolation.
 
-export type AIKind = 'add' | 'del' | 'delmoved' | 'note';
+export type AIKind = 'add' | 'del' | 'delmoved' | 'note' | 'comment';
 
 export interface AIMark {
   kind: AIKind;
@@ -25,6 +26,7 @@ const KINDS: Record<string, { kind: AIKind; args: number }> = {
   AIdel: { kind: 'del', args: 1 },
   AIdelmoved: { kind: 'delmoved', args: 2 },
   AInote: { kind: 'note', args: 1 },
+  ANG: { kind: 'comment', args: 1 },
 };
 
 /** Index of the matching close bracket for the open bracket at `i`, or -1. Skips \-escapes and (in LaTeX) % comments. */
@@ -51,7 +53,7 @@ function skipSpace(text: string, i: number): number {
 /** All complete AI marks, outermost only (marks nested inside another mark are left to a later pass). */
 export function findAIMarks(text: string, latex = true): AIMark[] {
   const marks: AIMark[] = [];
-  const re = /\\(AIadd|AIdelmoved|AIdel|AInote)(?![A-Za-z@])/g;
+  const re = /\\(AIadd|AIdelmoved|AIdel|AInote|ANG)(?![A-Za-z@])/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(text))) {
     const from = m.index;
@@ -108,9 +110,9 @@ export interface Change {
   insert: string;
 }
 
-/** The edit that accepts (`true`) or rejects (`false`) a mark. Notes are removed either way. */
+/** The edit that accepts (`true`) or rejects (`false`) a mark. Notes and comments are removed either way. */
 export function resolveMark(text: string, mark: AIMark, accept: boolean): Change {
-  const keep = mark.kind === 'add' ? accept : mark.kind === 'note' ? false : !accept;
+  const keep = mark.kind === 'add' ? accept : mark.kind === 'note' || mark.kind === 'comment' ? false : !accept;
   if (keep) return { from: mark.from, to: mark.to, insert: text.slice(mark.body.from, mark.body.to) };
   // Removing the whole macro: also drop one adjacent space so "a \AIdel{b} c" becomes "a c", not "a  c",
   // and "a \AInote{b}." becomes "a.".

@@ -1,4 +1,4 @@
-// Editor UI for AI edit markup (\AIadd, \AIdel, \AIdelmoved, \AInote; see aiMarkup.ts):
+// Editor UI for AI edit markup (\AIadd, \AIdel, \AIdelmoved, \AInote) and human \ANG comments (see aiMarkup.ts):
 // highlights each mark, puts accept/reject buttons in front of it, and shows a panel with a count,
 // navigation and accept all / reject all. Edits go through normal transactions, so they sync and undo.
 import { EditorState, Extension, Facet, RangeSetBuilder, StateField } from '@codemirror/state';
@@ -13,7 +13,7 @@ const marksField = StateField.define<AIMark[]>({
   update: (marks, tr) => (tr.docChanged ? findAIMarks(tr.state.doc.toString(), tr.state.facet(latexSource)) : marks),
 });
 
-const LABEL: Record<AIMark['kind'], string> = { add: 'AI add', del: 'AI delete', delmoved: 'AI moved', note: 'AI note' };
+const LABEL: Record<AIMark['kind'], string> = { add: 'AI add', del: 'AI delete', delmoved: 'AI moved', note: 'AI note', comment: 'Comment' };
 
 /** Resolve the mark that starts at `from` (looked up again, since the document may have changed). */
 function resolveAt(view: EditorView, from: number, accept: boolean): boolean {
@@ -63,8 +63,8 @@ class ButtonsWidget extends WidgetType {
       };
       wrap.append(b);
     };
-    if (this.mark.kind === 'note') {
-      button('✓', 'Resolve: remove the note', true, 'cm-ai-accept');
+    if (this.mark.kind === 'note' || this.mark.kind === 'comment') {
+      button('✓', `Resolve: remove the ${this.mark.kind}`, true, 'cm-ai-accept');
     } else {
       const keeps = this.mark.kind === 'add' ? 'keep the new text' : 'remove the text';
       const undoes = this.mark.kind === 'add' ? 'drop the new text' : 'keep the text';
@@ -114,15 +114,20 @@ function panel(view: EditorView): Panel {
   };
   const prev = btn('‹', 'Previous AI edit', () => jump(view, -1));
   const next = btn('›', 'Next AI edit', () => jump(view, 1));
-  const acceptAll = btn('Accept all', 'Keep every \\AIadd, apply every \\AIdel, remove every \\AInote in this file', () => resolveEverything(view, true));
-  const rejectAll = btn('Reject all', 'Drop every \\AIadd, restore every \\AIdel, remove every \\AInote in this file', () => resolveEverything(view, false));
+  const acceptAll = btn('Accept all', 'Keep every \\AIadd, apply every \\AIdel, remove every \\AInote and \\ANG comment in this file', () => resolveEverything(view, true));
+  const rejectAll = btn('Reject all', 'Drop every \\AIadd, restore every \\AIdel, remove every \\AInote and \\ANG comment in this file', () => resolveEverything(view, false));
   acceptAll.className = 'cm-ai-accept';
   rejectAll.className = 'cm-ai-reject';
   dom.append(count, prev, next, acceptAll, rejectAll);
   const render = (s: EditorState) => {
     const marks = s.field(marksField);
     const n = (k: AIMark['kind'][]) => marks.filter((m) => k.includes(m.kind)).length;
-    count.textContent = `${marks.length} AI edit${marks.length === 1 ? '' : 's'} (${n(['add'])} add, ${n(['del', 'delmoved'])} delete, ${n(['note'])} note)`;
+    const ai = marks.length - n(['comment']);
+    const comments = n(['comment']);
+    const parts = [];
+    if (ai) parts.push(`${ai} AI edit${ai === 1 ? '' : 's'} (${n(['add'])} add, ${n(['del', 'delmoved'])} delete, ${n(['note'])} note)`);
+    if (comments) parts.push(`${comments} comment${comments === 1 ? '' : 's'}`);
+    count.textContent = parts.join(' · ');
     acceptAll.disabled = rejectAll.disabled = s.readOnly;
   };
   render(view.state);
@@ -140,6 +145,8 @@ const theme = EditorView.baseTheme({
   '&dark .cm-ai-del.cm-ai-body, &dark .cm-ai-delmoved.cm-ai-body': { backgroundColor: 'rgba(220, 130, 120, 0.12)', color: '#E0A097' },
   '&light .cm-ai-note.cm-ai-body': { backgroundColor: 'rgba(123, 108, 150, 0.10)', color: '#7B6C96', fontStyle: 'italic' },
   '&dark .cm-ai-note.cm-ai-body': { backgroundColor: 'rgba(170, 155, 200, 0.14)', color: '#BBAED6', fontStyle: 'italic' },
+  '&light .cm-ai-comment.cm-ai-body': { backgroundColor: 'rgba(154, 123, 47, 0.12)', color: '#8A6A1F', fontStyle: 'italic' },
+  '&dark .cm-ai-comment.cm-ai-body': { backgroundColor: 'rgba(216, 190, 122, 0.14)', color: '#D8BE7A', fontStyle: 'italic' },
   '.cm-ai-btns': {
     display: 'inline-flex', alignItems: 'center', gap: '2px', margin: '0 3px 0 1px', padding: '0 2px',
     borderRadius: '4px', fontFamily: 'system-ui, sans-serif', fontSize: '0.78em', verticalAlign: 'baseline',

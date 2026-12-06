@@ -180,6 +180,17 @@ test('shows AI edit markup and accepts it from the editor', async ({ page }) => 
   await expect(body).toContainText('Intro fresh words and plus.');
 });
 
+test('highlights \\ANG comments and resolves them from the editor', async ({ page }) => {
+  await openNewProject(page, 'markdown');
+  await setEditorText(page, 'Keep this \\ANG{reword?} and \\ANG[me]{cite} \\AIadd{new}.\n');
+  await expect(page.locator('.cm-ai-comment.cm-ai-body')).toHaveText(['reword?', 'cite']);
+  await expect(page.locator('.cm-ai-panel')).toContainText('1 AI edit (1 add, 0 delete, 0 note) · 2 comments');
+  await page.locator('.cm-ai-btns-comment').first().getByRole('button', { name: '✓' }).click();
+  await expect(page.locator('.cm-content')).toHaveText('Keep this and Comment · me✓\\ANG[me]{cite} AI add✓✗\\AIadd{new}.');
+  await page.locator('.cm-ai-panel').getByRole('button', { name: 'Reject all' }).click();
+  await expect(page.locator('.cm-content')).toHaveText('Keep this and.');
+});
+
 test('formats with Markdown shortcuts and outlines headings', async ({ page }) => {
   await openNewProject(page, 'markdown');
   await setEditorText(page, '# Top\n\nword\n\n## Section two\n\n```\n# not a heading\n```\n');
