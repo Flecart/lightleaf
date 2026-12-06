@@ -89,11 +89,13 @@ interface MarkdownState {
   fence: string | null;
   frontMatter: boolean;
   math: boolean;
+  /** Inside an HTML comment `<!-- … -->`. */
+  comment: boolean;
 }
 
 const markdown = StreamLanguage.define<MarkdownState>({
   name: 'markdown',
-  startState: () => ({ first: true, fence: null, frontMatter: false, math: false }),
+  startState: () => ({ first: true, fence: null, frontMatter: false, math: false, comment: false }),
   blankLine(state: MarkdownState) {
     state.first = false;
   },
@@ -115,6 +117,17 @@ const markdown = StreamLanguage.define<MarkdownState>({
       if (stream.sol() && stream.match(new RegExp(`^\\s*${state.fence}`))) state.fence = null;
       stream.skipToEnd();
       return 'monospace';
+    }
+    if (state.comment) {
+      if (stream.skipTo('-->')) {
+        stream.match('-->');
+        state.comment = false;
+      } else stream.skipToEnd();
+      return 'comment';
+    }
+    if (stream.match('<!--')) {
+      state.comment = true;
+      return 'comment';
     }
     if (state.math) {
       if (stream.skipTo('$$')) {
