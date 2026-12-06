@@ -139,7 +139,7 @@ const markdown = StreamLanguage.define<MarkdownState>({
       state.math = true;
       return 'keyword';
     }
-    if (stream.match(/^\\(AIadd|AIdelmoved|AIdel|AInote|ANG)(?![A-Za-z@])/)) return 'keyword';
+    if (stream.match(/^\\(AIadd|AIdelmoved|AIdel|AInote)(?![A-Za-z@])/)) return 'keyword';
     if (stream.match(/^\\./)) return 'escape';
     if (stream.match(/^`[^`]*`/)) return 'monospace';
     if (stream.match(/^\$[^$\n]+\$/)) return 'keyword';
