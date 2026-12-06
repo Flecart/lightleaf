@@ -119,6 +119,10 @@ async fn main() -> anyhow::Result<()> {
             get(prefs::get_latex_suite).put(prefs::put_latex_suite),
         )
         .route(
+            "/me/review-markup",
+            get(prefs::get_review_markup).put(prefs::put_review_markup),
+        )
+        .route(
             "/me/sessions",
             get(auth::list_sessions).delete(auth::delete_other_sessions),
         )
