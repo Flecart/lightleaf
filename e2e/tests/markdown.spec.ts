@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { cursorLine, gotoLine, login, openNewProject, recompile, setEditorText } from './helpers';
+import { ADMIN, cursorLine, gotoLine, login, openNewProject, recompile, setEditorText } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   page.on('dialog', (d) => {
@@ -189,6 +189,31 @@ test('highlights \\ANG comments and resolves them from the editor', async ({ pag
   await expect(page.locator('.cm-content')).toHaveText('Keep this and Comment · me✓\\ANG[me]{cite} AI add✓✗\\AIadd{new}.');
   await page.locator('.cm-ai-panel').getByRole('button', { name: 'Reject all' }).click();
   await expect(page.locator('.cm-content')).toHaveText('Keep this and.');
+});
+
+test('review markup macros are configured per account in settings', async ({ page }) => {
+  // keep: another account than the other tests, and reset at the end, because prefs persist in the reused data dir.
+  await login(page, ADMIN);
+  try {
+    await page.goto('/#/settings');
+    const rules = page.locator('#rm-rules');
+    await expect(rules).toHaveValue(/"macro":"ANG"/);
+    await rules.fill('[{"macro": "TODO", "action": "comment", "label": "Todo", "color": "#123456"}, {"macro": "bad name", "action": "add"}]');
+    await expect(page.locator('.review-markup .alert')).toContainText('1 rules loaded');
+    await expect(page.locator('.review-markup .alert')).toContainText('Rule 2: "macro" must be letters only');
+    await page.locator('.review-markup').getByRole('button', { name: 'Save' }).click();
+    await expect(page.locator('.review-markup').getByRole('button', { name: 'Save' })).toBeDisabled();
+
+    await openNewProject(page, 'markdown');
+    await setEditorText(page, 'Fix \\TODO{this} and \\AIadd{that}.\n');
+    await expect(page.locator('.cm-ai-comment.cm-ai-body')).toHaveText('this');
+    await expect(page.locator('.cm-ai-comment.cm-ai-body')).toHaveCSS('color', 'rgb(18, 52, 86)');
+    await expect(page.locator('.cm-ai-btns-comment')).toContainText('Todo');
+    await expect(page.locator('.cm-ai-add')).toHaveCount(0);
+    await expect(page.locator('.cm-ai-panel')).toContainText('1 comment');
+  } finally {
+    expect((await page.request.put('/api/me/review-markup', { data: { settings: null } })).ok()).toBeTruthy();
+  }
 });
 
 test('formats with Markdown shortcuts and outlines headings', async ({ page }) => {
