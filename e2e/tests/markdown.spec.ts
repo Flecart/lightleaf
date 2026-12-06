@@ -194,6 +194,8 @@ test('highlights \\ANG comments and resolves them from the editor', async ({ pag
 test('review markup macros are configured per account in settings', async ({ page }) => {
   // keep: another account than the other tests, and reset at the end, because prefs persist in the reused data dir.
   await login(page, ADMIN);
+  const reset = async () => expect((await page.request.put('/api/me/review-markup', { data: { settings: null } })).ok()).toBeTruthy();
+  await reset();
   try {
     await page.goto('/#/settings');
     const rules = page.locator('#rm-rules');
@@ -211,8 +213,22 @@ test('review markup macros are configured per account in settings', async ({ pag
     await expect(page.locator('.cm-ai-btns-comment')).toContainText('Todo');
     await expect(page.locator('.cm-ai-add')).toHaveCount(0);
     await expect(page.locator('.cm-ai-panel')).toContainText('1 comment');
+
+    // Rules that arrive after the text is shown restyle the existing marks.
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    await page.route('**/api/me/review-markup', async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.reload();
+    await expect(page.locator('.cm-ai-add.cm-ai-body')).toHaveText('that');
+    release();
+    await expect(page.locator('.cm-ai-comment.cm-ai-body')).toHaveText('this');
+    await expect(page.locator('.cm-ai-add')).toHaveCount(0);
   } finally {
-    expect((await page.request.put('/api/me/review-markup', { data: { settings: null } })).ok()).toBeTruthy();
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await reset();
   }
 });
 
