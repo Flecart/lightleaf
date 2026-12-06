@@ -28,6 +28,7 @@ import { latexSuite } from './latexSuite/extension';
 import { mathBrackets } from './mathBrackets';
 import { dropFigures, FigureHost } from './dropFigures';
 import { CompiledConfig } from './latexSuite/config';
+import { DEFAULT_RULES, MarkRule } from './markupRules';
 import { Issue } from '../api';
 
 export interface EditorHandle {
@@ -44,6 +45,8 @@ interface Props {
   refs: RefSource;
   /** Latex Suite snippets and shortcuts for LaTeX files (null while loading). */
   latexSuite: CompiledConfig | null;
+  /** Review markup rules (null while loading: the defaults). */
+  markupRules: MarkRule[] | null;
   issues: Issue[];
   onCompile: () => void;
   /** Jump from the cursor to its place in the PDF (Mod-Alt-j). */
@@ -68,6 +71,7 @@ export function CodeEditor(props: Props) {
   const font = useRef(new Compartment());
   const ro = useRef(new Compartment());
   const suite = useRef(new Compartment());
+  const markup = useRef(new Compartment());
   const undoRef = useRef<Y.UndoManager | null>(null);
   const propsRef = useRef(props);
   propsRef.current = props;
@@ -117,7 +121,7 @@ export function CodeEditor(props: Props) {
           indentWithTab,
         ]),
         ...languageFor(b.path, propsRef.current.refs),
-        aiMarkup(b.path),
+        markup.current.of(aiMarkup(b.path, propsRef.current.markupRules ?? DEFAULT_RULES)),
         propsRef.current.figures ? dropFigures(b.path, b.text, propsRef.current.figures) : [],
         yCollab(b.text, b.awareness, { undoManager: undo }),
         theme.current.of(themeExt(propsRef.current.dark)),
@@ -194,6 +198,9 @@ export function CodeEditor(props: Props) {
   useEffect(() => {
     viewRef.current?.dispatch({ effects: suite.current.reconfigure(suiteExt(props.binding.path, props.latexSuite)) });
   }, [props.latexSuite]);
+  useEffect(() => {
+    viewRef.current?.dispatch({ effects: markup.current.reconfigure(aiMarkup(props.binding.path, props.markupRules ?? DEFAULT_RULES)) });
+  }, [props.markupRules]);
   useEffect(applyDiagnostics, [props.issues]);
 
   return <div class="code-editor" ref={host} />;

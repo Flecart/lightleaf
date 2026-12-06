@@ -1,16 +1,16 @@
-// Finds AI edit markup in LaTeX source and computes what accepting or rejecting it does.
-//   \AIadd[tag]{text}               accept -> text,  reject -> nothing
-//   \AIdel[tag]{text}               accept -> nothing, reject -> text
-//   \AIdelmoved[tag]{where}{block}  accept -> nothing, reject -> block
-//   \AInote[tag]{text}              resolve -> nothing
-//   \ANG[tag]{text}                 human comment; resolve -> nothing
+// Finds review markup (AI edits, comments: the macros come from markupRules.ts) in LaTeX source
+// and computes what accepting or rejecting it does.
 // Markdown files use the same macros; there `%` does not start a comment.
 // Pure functions (no CodeMirror) so they can be tested in isolation.
 
-export type AIKind = 'add' | 'del' | 'delmoved' | 'note' | 'comment';
+import { DEFAULT_RULES, MarkAction, MarkRule } from './markupRules';
+
+export type AIKind = MarkAction;
 
 export interface AIMark {
   kind: AIKind;
+  /** The rule that matched. */
+  rule: MarkRule;
   /** Whole macro, from the backslash to the closing brace of the last argument. */
   from: number;
   to: number;
@@ -21,13 +21,21 @@ export interface AIMark {
   where?: string;
 }
 
-const KINDS: Record<string, { kind: AIKind; args: number }> = {
-  AIadd: { kind: 'add', args: 1 },
-  AIdel: { kind: 'del', args: 1 },
-  AIdelmoved: { kind: 'delmoved', args: 2 },
-  AInote: { kind: 'note', args: 1 },
-  ANG: { kind: 'comment', args: 1 },
-};
+/** Lookup table and pattern for a rule list, cached per list (lists are replaced, never mutated). */
+const compiled = new WeakMap<MarkRule[], { byName: Map<string, MarkRule>; re: RegExp }>();
+
+function matcher(rules: MarkRule[]) {
+  let c = compiled.get(rules);
+  if (!c) {
+    const byName = new Map(rules.map((r) => [r.macro, r]));
+    // Longest first, so \AIdelmoved is not read as \AIdel; names are validated as [A-Za-z@]+.
+    const names = [...byName.keys()].sort((a, b) => b.length - a.length);
+    const re = names.length ? new RegExp(`\\\\(${names.join('|')})(?![A-Za-z@])`, 'g') : /(?!)/g;
+    c = { byName, re };
+    compiled.set(rules, c);
+  }
+  return c;
+}
 
 /** Index of the matching close bracket for the open bracket at `i`, or -1. Skips \-escapes and (in LaTeX) % comments. */
 function matchClose(text: string, i: number, open: string, close: string, latex: boolean): number {
@@ -51,14 +59,16 @@ function skipSpace(text: string, i: number): number {
 }
 
 /** All complete AI marks, outermost only (marks nested inside another mark are left to a later pass). */
-export function findAIMarks(text: string, latex = true): AIMark[] {
+export function findAIMarks(text: string, latex = true, rules: MarkRule[] = DEFAULT_RULES): AIMark[] {
   const marks: AIMark[] = [];
-  const re = /\\(AIadd|AIdelmoved|AIdel|AInote|ANG)(?![A-Za-z@])/g;
+  const { byName, re: pattern } = matcher(rules);
+  const re = new RegExp(pattern.source, 'g');
   let m: RegExpExecArray | null;
   while ((m = re.exec(text))) {
     const from = m.index;
     if (isEscapedOrCommented(text, from, latex)) continue;
-    const spec = KINDS[m[1]];
+    const rule = byName.get(m[1])!;
+    const spec = { kind: rule.action, args: rule.action === 'delmoved' ? 2 : 1 };
     let i = skipSpace(text, re.lastIndex);
     let tag = '';
     if (text[i] === '[') {
@@ -79,6 +89,7 @@ export function findAIMarks(text: string, latex = true): AIMark[] {
     const body = args[args.length - 1];
     marks.push({
       kind: spec.kind,
+      rule,
       from,
       to: i,
       tag,
@@ -125,10 +136,10 @@ export function resolveMark(text: string, mark: AIMark, accept: boolean): Change
 }
 
 /** Changes that resolve every mark, in document order and non-overlapping. Nested marks need another pass. */
-export function resolveAll(text: string, accept: boolean, latex = true): Change[] {
+export function resolveAll(text: string, accept: boolean, latex = true, rules: MarkRule[] = DEFAULT_RULES): Change[] {
   const out: Change[] = [];
   let last = -1;
-  for (const mark of findAIMarks(text, latex)) {
+  for (const mark of findAIMarks(text, latex, rules)) {
     const c = resolveMark(text, mark, accept);
     if (c.from < last) c.from = last; // two removals may both claim the space between them
     out.push(c);

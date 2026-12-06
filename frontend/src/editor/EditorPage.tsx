@@ -6,6 +6,7 @@ import { CodeEditor, EditorHandle } from './CodeEditor';
 import { FigureHost } from './dropFigures';
 import { loadLatexSuite } from './latexSuite/load';
 import { CompiledConfig } from './latexSuite/config';
+import { loadMarkupRules, MarkRule } from './markupRules';
 import { PdfHighlight, PdfViewer, PdfViewHandle } from './PdfViewer';
 import { MarkdownPreview, MarkdownViewHandle } from './MarkdownPreview';
 
@@ -82,6 +83,10 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
   const [suite, setSuite] = useState<CompiledConfig | null>(null);
   useEffect(() => {
     loadLatexSuite().then(setSuite);
+  }, []);
+  const [markupRules, setMarkupRules] = useState<MarkRule[] | null>(null);
+  useEffect(() => {
+    loadMarkupRules().then(setMarkupRules);
   }, []);
   const [outlineOpen, setOutlineOpen] = usePref('ll-outline', true);
 
@@ -631,6 +636,7 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
                       fontSize={fontSize}
                       refs={refs}
                       latexSuite={suite}
+                      markupRules={markupRules}
                       issues={result?.issues ?? []}
                       onCompile={compile}
                       onSyncToPdf={syncToPdf}
