@@ -20,9 +20,13 @@ COPY Cargo.toml Cargo.lock ./
 # The workspace also lists the (separately built) reviewer crate and xtask; stubs are enough here.
 COPY reviewer/Cargo.toml reviewer/Cargo.toml
 COPY xtask/Cargo.toml xtask/Cargo.toml
+# The empty stubs use none of the dependencies; silence cargo's unused-dependency lint for this build only.
 RUN mkdir -p src frontend/dist reviewer/src xtask/src && echo 'fn main() {}' > src/main.rs \
  && echo 'fn main() {}' > reviewer/src/main.rs && echo 'fn main() {}' > xtask/src/main.rs \
- && cargo build --release && rm -rf src target/release/deps/lightleaf* target/release/lightleaf*
+ && cp Cargo.toml /tmp/Cargo.toml \
+ && printf '\n[workspace.lints.cargo]\nunused_dependencies = "allow"\n' >> Cargo.toml \
+ && cargo build --release && mv /tmp/Cargo.toml Cargo.toml \
+ && rm -rf src target/release/deps/lightleaf* target/release/lightleaf*
 COPY src ./src
 COPY --from=web /web/dist ./frontend/dist
 # COPY keeps host mtimes, older than the stub build above; without the touch cargo keeps the stub binary.
