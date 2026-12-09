@@ -12,7 +12,11 @@
 #   docker compose --profile review up -d       (profiles combine: --profile https --profile review)
 services:
   lightleaf:
-    build: .
+    build:
+      context: .
+      args:
+        # true adds TeX Live (pdflatex, ~1 GB more); rebuild with --build after changing it.
+        TEXLIVE: ${LIGHTLEAF_TEXLIVE:-false}
     image: ${LIGHTLEAF_IMAGE:-lightleaf:latest}
     restart: unless-stopped
     env_file:

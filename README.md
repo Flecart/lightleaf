@@ -102,12 +102,13 @@ docker compose --profile https up -d --build
 
 This starts a bundled Caddy proxy on ports 80/443 that fetches Let's Encrypt certificates and proxies WebSockets.
 
-**What the image contains:** Lightleaf, git, Typst, and TeX Live (recommended + extra + science + recommended fonts + XeLaTeX/LuaLaTeX + biber + latexmk).
-The default image is about 1.5 GB. Add `texlive-fonts-extra` to `TEX_PACKAGES` if you need the big font collection.
-For a much smaller image, pick fewer TeX packages:
+**What the image contains:** Lightleaf, git, Typst and folio (about 525 MB). Documents that folio cannot compile
+natively need pdflatex: set `LIGHTLEAF_TEXLIVE=true` in `.env` and run `docker compose up -d --build` to add TeX Live
+(recommended + extra + science + recommended fonts + XeLaTeX/LuaLaTeX + biber + latexmk; about 1.5 GB). folio is
+published for amd64 only, so arm64 images always contain TeX Live instead. To choose the TeX packages yourself:
 
 ```bash
-docker build --build-arg TEX_PACKAGES="texlive-latex-recommended latexmk" -t lightleaf:slim .
+docker build --build-arg TEXLIVE=true --build-arg TEX_PACKAGES="texlive-latex-recommended latexmk" -t lightleaf:slim .
 LIGHTLEAF_IMAGE=lightleaf:slim docker compose up -d
 ```
 
