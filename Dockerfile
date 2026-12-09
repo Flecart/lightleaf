@@ -1,8 +1,11 @@
 # syntax=docker/dockerfile:1
-# Lightleaf — multi-stage build producing a small runtime image with TeX Live, git and Typst.
+# Lightleaf — multi-stage build producing a small runtime image with folio, git and Typst.
 #
-#   docker build -t lightleaf .                                   # full TeX selection (~1.5 GB)
-#   docker build --build-arg TEX_PACKAGES="texlive-latex-recommended latexmk" -t lightleaf:slim .
+#   docker build -t lightleaf .                                   # folio, no TeX Live (~525 MB)
+#   docker build --build-arg TEXLIVE=true -t lightleaf .          # + TeX Live for pdflatex (~1.5 GB)
+#   docker build --build-arg TEXLIVE=true --build-arg TEX_PACKAGES="texlive-latex-recommended latexmk" -t lightleaf .
+#
+# folio is published for amd64 only, so other architectures always get TeX Live.
 
 # ---- frontend ----------------------------------------------------------------------------
 FROM node:22-bookworm-slim AS web
@@ -36,10 +39,25 @@ RUN touch src/main.rs && cargo build --release && cp target/release/lightleaf /l
 FROM debian:bookworm-slim
 ARG TARGETARCH
 ARG TYPST_VERSION=0.13.1
+# TODO(flecart): the TEXLIVE=true build has not been tested since folio became the default.
+ARG TEXLIVE=false
 ARG TEX_PACKAGES="texlive-latex-recommended texlive-latex-extra texlive-fonts-recommended texlive-science texlive-xetex texlive-luatex texlive-bibtex-extra texlive-lang-european biber latexmk"
-RUN apt-get update \
+# folio comes from its apt repository's pool, pinned by hash. Only amd64 builds are published.
+ARG FOLIO_VERSION=0.1.0~alpha2
+ARG FOLIO_SHA256=d9c4a3986827a9b62c2f3e1aceb1ffe668458e863d5920b3dd20f8175521b9f9
+ARG FOLIO_FONTS_SHA256=cc3cb06cc1ce1a7c014ccc11e10c03a1d54d1f04d576a56b51000d7374da88b3
+RUN tex=""; if [ "$TEXLIVE" = true ] || [ "${TARGETARCH:-amd64}" != amd64 ]; then tex="$TEX_PACKAGES"; fi \
+ && apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      ca-certificates git tini curl xz-utils perl fontconfig ${TEX_PACKAGES} \
+      ca-certificates git tini curl xz-utils perl fontconfig $tex \
+ && if [ "${TARGETARCH:-amd64}" = "amd64" ]; then \
+      pool=https://flecart.github.io/folio-apt/pool/alpha/f \
+      && curl -fsSLo /tmp/folio.deb "$pool/folio/folio_${FOLIO_VERSION}_amd64.deb" \
+      && curl -fsSLo /tmp/folio-fonts-extra.deb "$pool/folio-fonts-extra/folio-fonts-extra_${FOLIO_VERSION}_all.deb" \
+      && printf '%s  /tmp/folio.deb\n%s  /tmp/folio-fonts-extra.deb\n' "$FOLIO_SHA256" "$FOLIO_FONTS_SHA256" | sha256sum -c - \
+      && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends /tmp/folio.deb /tmp/folio-fonts-extra.deb \
+      && rm /tmp/folio.deb /tmp/folio-fonts-extra.deb; \
+    fi \
  && arch=$([ "$TARGETARCH" = "arm64" ] && echo aarch64 || echo x86_64) \
  && curl -fsSL "https://github.com/typst/typst/releases/download/v${TYPST_VERSION}/typst-${arch}-unknown-linux-musl.tar.xz" \
       | tar -xJ --strip-components=1 -C /usr/local/bin "typst-${arch}-unknown-linux-musl/typst" \
