@@ -11,9 +11,12 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY reviewer/Cargo.toml reviewer/Cargo.toml
 COPY xtask/Cargo.toml xtask/Cargo.toml
+# The empty stubs use none of the dependencies; silence cargo's unused-dependency lint for this build only.
 RUN mkdir -p src reviewer/src xtask/src && echo 'fn main() {}' > src/main.rs && echo 'fn main() {}' > reviewer/src/main.rs \
  && echo 'fn main() {}' > xtask/src/main.rs \
- && cargo build --release -p lightleaf-reviewer \
+ && cp Cargo.toml /tmp/Cargo.toml \
+ && printf '\n[workspace.lints.cargo]\nunused_dependencies = "allow"\n' >> Cargo.toml \
+ && cargo build --release -p lightleaf-reviewer && mv /tmp/Cargo.toml Cargo.toml \
  && rm -rf reviewer/src target/release/deps/lightleaf_reviewer* target/release/lightleaf-reviewer*
 COPY reviewer ./reviewer
 # COPY keeps host mtimes, older than the stub build above; without the touch cargo keeps the stub binary.
