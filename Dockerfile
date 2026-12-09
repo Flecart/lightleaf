@@ -51,6 +51,10 @@ COPY --from=server /lightleaf /usr/local/bin/lightleaf
 USER lightleaf
 # Warm the LuaTeX font cache so the first LuaLaTeX/fontspec compile is fast.
 RUN (command -v luaotfload-tool >/dev/null && luaotfload-tool --update >/dev/null 2>&1) || true
+# The compose file runs the container as the host owner of ./data, so any UID must be able to use $HOME.
+USER root
+RUN chmod 1777 /home/lightleaf
+USER lightleaf
 ENV LIGHTLEAF_DATA=/data \
     LIGHTLEAF_BIND=0.0.0.0:8080 \
     RUST_LOG=lightleaf=info

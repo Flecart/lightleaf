@@ -76,9 +76,12 @@ memory, and a small VPS or a Raspberry Pi is enough to run it.
 
 ```bash
 git clone https://github.com/Flecart/lightleaf && cd lightleaf
-cp .env.example .env              # adjust settings
-docker compose up -d --build      # → http://localhost:8080
+docker compose up -d --build      # → http://localhost:8080, data in ./data
 ```
+
+No configuration is needed to start; to change settings, `cp .env.example .env` and edit it. The container runs as
+UID/GID 1000 so it can write the bind-mounted `./data`; if your user has another ID, set `LIGHTLEAF_UID=$(id -u)` and
+`LIGHTLEAF_GID=$(id -g)` in `.env`.
 
 Then create your administrator account **on the server** (sign-up is closed by default, and the admin account can never be
 claimed over the network):
@@ -111,11 +114,11 @@ LIGHTLEAF_IMAGE=lightleaf:slim docker compose up -d
 **Hardening:** the container runs as an unprivileged user with all capabilities dropped, `no-new-privileges`, a pids limit
 and a memory limit. `tini` is PID 1, so killed compiler processes are reaped.
 
-**Backups:** everything (SQLite database + one git repository per project) lives in the `lightleaf-data` volume:
+**Backups:** everything (SQLite database + one git repository per project) lives in `./data` (or
+`LIGHTLEAF_DATA_DIR`). Stop the container or use `sqlite3 data/lightleaf.db .backup` for a consistent copy:
 
 ```bash
-docker run --rm -v lightleaf_lightleaf-data:/data -v "$PWD":/backup debian:bookworm-slim \
-  tar czf /backup/lightleaf-backup.tgz -C /data .
+docker compose stop lightleaf && tar czf lightleaf-backup.tgz -C data . && docker compose start lightleaf
 ```
 
 **Upgrading:** `git pull && docker compose up -d --build`. Pushing a `v*` tag also publishes a multi-arch

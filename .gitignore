@@ -1,5 +1,6 @@
 /target
-/data
+/data/*
+!/data/.gitkeep
 /frontend/node_modules
 /frontend/dist
 .env
