@@ -25,7 +25,8 @@ RUN mkdir -p src frontend/dist reviewer/src xtask/src && echo 'fn main() {}' > s
  && cargo build --release && rm -rf src target/release/deps/lightleaf* target/release/lightleaf*
 COPY src ./src
 COPY --from=web /web/dist ./frontend/dist
-RUN cargo build --release && cp target/release/lightleaf /lightleaf
+# COPY keeps host mtimes, older than the stub build above; without the touch cargo keeps the stub binary.
+RUN touch src/main.rs && cargo build --release && cp target/release/lightleaf /lightleaf
 
 # ---- runtime -----------------------------------------------------------------------------
 FROM debian:bookworm-slim

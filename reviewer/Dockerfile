@@ -16,7 +16,8 @@ RUN mkdir -p src reviewer/src xtask/src && echo 'fn main() {}' > src/main.rs && 
  && cargo build --release -p lightleaf-reviewer \
  && rm -rf reviewer/src target/release/deps/lightleaf_reviewer* target/release/lightleaf-reviewer*
 COPY reviewer ./reviewer
-RUN cargo build --release -p lightleaf-reviewer && cp target/release/lightleaf-reviewer /lightleaf-reviewer
+# COPY keeps host mtimes, older than the stub build above; without the touch cargo keeps the stub binary.
+RUN touch reviewer/src/main.rs && cargo build --release -p lightleaf-reviewer && cp target/release/lightleaf-reviewer /lightleaf-reviewer
 
 FROM debian:bookworm-slim
 RUN apt-get update \
