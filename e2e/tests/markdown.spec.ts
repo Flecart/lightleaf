@@ -329,3 +329,56 @@ async function buildZip(files: Record<string, string>): Promise<Buffer> {
   end.writeUInt32LE(offset, 16);
   return Buffer.concat([...locals, cd, end]);
 }
+
+test('embeds project HTML figures in a sandbox', async ({ page }) => {
+  const id = await openNewProject(page, 'markdown');
+  const files = {
+    'assets/lib/mod.js': 'export const word = "ran";',
+    'assets/html/fig/anim.html': [
+      '<!DOCTYPE html><html><body><p id="out">waiting</p>',
+      '<script type="module">',
+      "import { word } from '../../lib/mod.js';",
+      "const me = await fetch('/api/me', { credentials: 'include' }).then((r) => r.status, () => 'blocked');",
+      "let cookie; try { cookie = document.cookie; } catch { cookie = 'denied'; }",
+      "document.getElementById('out').textContent = `${word} ${me} ${cookie}`;",
+      '</script></body></html>',
+    ].join('\n'),
+  };
+  for (const [path, content] of Object.entries(files)) {
+    const r = await page.request.post(`/api/projects/${id}/files`, { data: { path, content } });
+    expect(r.ok()).toBeTruthy();
+  }
+  await setEditorText(
+    page,
+    [
+      '# Figures',
+      '',
+      '\\AIadd[fig]{<div class="l-page">',
+      `  <iframe src="{{ 'assets/html/fig/anim.html' | relative_url }}" frameborder="0" height="200px" width="100%"></iframe>`,
+      '</div>',
+      '<div class="fig-caption"><strong>Figure 1.</strong> A caption.</div>}',
+    ].join('\n'),
+  );
+  const fromFrame: string[] = [];
+  page.on('request', async (req) => {
+    if (req.url().endsWith('/api/me') && req.frame() !== page.mainFrame()) {
+      fromFrame.push((await req.allHeaders())['cookie'] ?? '');
+    }
+  });
+  const r = await recompile(page);
+  expect(r.status).toBe('success');
+
+  const body = page.locator('.md-body');
+  await expect(body.locator('ins.ai .md-fig-caption strong')).toHaveText('Figure 1.');
+  await expect(body.locator('ins.ai .md-l-page iframe')).toHaveCount(1);
+  await expect(body).not.toContainText('<div');
+  const frame = body.locator('iframe.md-embed');
+  await expect(frame).toHaveAttribute('sandbox', 'allow-scripts');
+  await expect(page.frameLocator('.md-body iframe.md-embed').locator('#out')).toHaveText(/^ran (401|blocked) (denied)?$/);
+  expect(fromFrame).toEqual(['']);
+
+  const src = (await frame.getAttribute('src'))!;
+  expect((await page.request.get(src.replace(/embed\/[0-9a-f]+\//, 'embed/' + '0'.repeat(64) + '/'))).status()).toBe(404);
+  const direct = await page.request.get(src);
+  expect(direct.headers()['content-security-policy']).toContain('sandbox allow-scripts;');
+});

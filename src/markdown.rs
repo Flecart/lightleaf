@@ -6,9 +6,9 @@
 //! links resolve like Obsidian: a path relative to the page, then from the project root, then
 //! any file with that name, then any page whose slugified name matches.
 //!
-//! The HTML is inserted into the app's own page, so it is built to be inert: raw HTML in the
-//! source is shown as text, links are restricted to http(s)/mailto and project files, and every
-//! id gets an `md-` prefix so it cannot collide with the app's. Each block carries an empty
+//! The HTML is inserted into the app's own page, so it is built to be inert: raw HTML outside a
+//! small allowlist is shown as text, links are restricted to http(s)/mailto and project files,
+//! and every id gets an `md-` prefix so it cannot collide with the app's. Each block carries an empty
 //! `<span data-line="N">` marker naming its source line, which the editor uses to jump between
 //! source and preview in both directions.
 //!
@@ -99,17 +99,18 @@ impl Site {
     }
 }
 
+pub struct Urls<'a> {
+    pub file: &'a dyn Fn(&str) -> String,
+    pub embed: &'a dyn Fn(&str) -> String,
+}
+
 /// Renders every page. `files` lists every file of the project (pages included) so links to
-/// figures and attachments resolve; `file_url` turns a project path into a URL for them.
-pub fn render_site(
-    files: &[String],
-    sources: &[(String, String)],
-    file_url: &dyn Fn(&str) -> String,
-) -> Site {
+/// figures and attachments resolve; `urls` turns a project path into a URL for them.
+pub fn render_site(files: &[String], sources: &[(String, String)], urls: &Urls) -> Site {
     let index = FileIndex::new(files);
     let mut site = Site::default();
     for (path, text) in sources {
-        let r = render_page(path, text, &index, file_url);
+        let r = render_page(path, text, &index, urls);
         site.issues.extend(r.issues);
         site.pages.push(Page {
             path: path.clone(),
@@ -391,6 +392,197 @@ fn resolve(index: &FileIndex, page: &str, dest: &str, wiki: bool, image: bool) -
         Some(p) if index.all.contains(&p) => found(p, anchor),
         Some(p) => Target::Broken(p),
         None => Target::Broken(decoded),
+    }
+}
+
+const ALLOWED_TAGS: &[&str] = &[
+    "div",
+    "span",
+    "p",
+    "figure",
+    "figcaption",
+    "strong",
+    "b",
+    "em",
+    "i",
+    "u",
+    "s",
+    "small",
+    "sub",
+    "sup",
+    "mark",
+    "br",
+    "hr",
+    "iframe",
+];
+const VOID_TAGS: &[&str] = &["br", "hr"];
+
+#[derive(Debug)]
+struct RawTag {
+    name: &'static str,
+    close: bool,
+    attrs: Vec<(String, String)>,
+    len: usize,
+}
+
+impl RawTag {
+    fn attr(&self, name: &str) -> Option<&str> {
+        self.attrs
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
+    }
+}
+
+fn parse_tag(s: &str) -> Option<RawTag> {
+    let b = s.as_bytes();
+    let mut i = 1;
+    let close = b.get(i) == Some(&b'/');
+    if close {
+        i += 1;
+    }
+    let start = i;
+    while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'-') {
+        i += 1;
+    }
+    let lower = s.get(start..i)?.to_ascii_lowercase();
+    let name = *ALLOWED_TAGS.iter().find(|n| **n == lower)?;
+    let mut attrs = Vec::new();
+    loop {
+        while i < b.len() && b[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        match b.get(i)? {
+            b'>' => break,
+            b'/' if b.get(i + 1) == Some(&b'>') && !close => {
+                i += 1;
+                break;
+            }
+            _ if close => return None,
+            _ => {}
+        }
+        let k0 = i;
+        while i < b.len() && !b[i].is_ascii_whitespace() && !b"=>/\"'".contains(&b[i]) {
+            i += 1;
+        }
+        if i == k0 {
+            return None;
+        }
+        let key = s[k0..i].to_ascii_lowercase();
+        while i < b.len() && b[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        let mut value = String::new();
+        if b.get(i) == Some(&b'=') {
+            i += 1;
+            while i < b.len() && b[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            let q = *b.get(i)?;
+            if q == b'"' || q == b'\'' {
+                let end = i + 1 + s[i + 1..].find(q as char)?;
+                value = s[i + 1..end].to_string();
+                i = end + 1;
+            } else {
+                let v0 = i;
+                while i < b.len() && !b[i].is_ascii_whitespace() && b[i] != b'>' {
+                    i += 1;
+                }
+                value = s[v0..i].to_string();
+            }
+        }
+        attrs.push((key, value));
+    }
+    let len = i + 1;
+    if s[..len].contains([OPEN, SEP, CLOSE]) {
+        return None;
+    }
+    Some(RawTag {
+        name,
+        close,
+        attrs,
+        len,
+    })
+}
+
+fn allowed_html(block: &str) -> bool {
+    let mut rest = block;
+    while let Some(i) = rest.find('<') {
+        match parse_tag(&rest[i..]) {
+            Some(t) => rest = &rest[i + t.len..],
+            None => return false,
+        }
+    }
+    true
+}
+
+fn safe_class(c: &str) -> Option<String> {
+    let names: Vec<String> = c
+        .split_ascii_whitespace()
+        .filter(|n| {
+            n.len() <= 60
+                && n.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
+        })
+        .take(10)
+        .map(|n| format!("md-{n}"))
+        .collect();
+    (!names.is_empty()).then(|| names.join(" "))
+}
+
+const BLOCK_TAGS: &[&str] = &["div", "p", "figure", "figcaption", "hr"];
+
+fn has_block_html(text: &str) -> bool {
+    text.match_indices('<')
+        .any(|(i, _)| parse_tag(&text[i..]).is_some_and(|t| BLOCK_TAGS.contains(&t.name)))
+}
+
+fn safe_dim(v: &str) -> Option<String> {
+    let v = v.trim();
+    let (n, pct) = match v.strip_suffix('%') {
+        Some(n) => (n, true),
+        None => (v.strip_suffix("px").unwrap_or(v), false),
+    };
+    (!n.is_empty() && n.len() <= 5 && n.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| if pct { format!("{n}%") } else { n.to_string() })
+}
+
+fn embed_src(src: &str) -> String {
+    let src = src.trim();
+    if let Some(inner) = src.strip_prefix("{{").and_then(|s| s.strip_suffix("}}")) {
+        let inner = inner.trim();
+        for q in ['\'', '"'] {
+            if let Some(rest) = inner.strip_prefix(q)
+                && let Some(end) = rest.find(q)
+            {
+                return rest[..end].to_string();
+            }
+        }
+    }
+    let mut out = String::new();
+    let mut rest = src;
+    while let Some(i) = rest.find("{{") {
+        out.push_str(&rest[..i]);
+        rest = rest[i..].find("}}").map_or("", |j| &rest[i + j + 2..]);
+    }
+    out.push_str(rest);
+    out.trim().to_string()
+}
+
+fn resolve_embed(index: &FileIndex, page: &str, src: &str) -> Target {
+    let src = embed_src(&strip_marks(src));
+    match resolve(index, page, &src, false, true) {
+        Target::Broken(missing) => {
+            let rel = percent_decode(src.split(['?', '#']).next().unwrap_or(""));
+            let rel = rel.trim_start_matches('/');
+            std::iter::successors(Some(dir_of(page)), |d| (!d.is_empty()).then(|| dir_of(d)))
+                .find_map(|d| join_path(d, rel).filter(|p| index.all.contains(p)))
+                .map_or(Target::Broken(missing), Target::File)
+        }
+        Target::External(u) if scheme(&u).as_deref() == Some("data") => {
+            Target::Unsafe("data".into())
+        }
+        t => t,
     }
 }
 
@@ -700,8 +892,11 @@ fn is_inline_end(tag: &TagEnd) -> bool {
 struct Writer<'a> {
     page: &'a str,
     index: &'a FileIndex,
-    file_url: &'a dyn Fn(&str) -> String,
+    urls: &'a Urls<'a>,
     prep: &'a Prepared,
+    raw_open: Vec<&'static str>,
+    raw_block: bool,
+    carry: bool,
     /// Byte offsets of the source's line starts.
     lines: Vec<usize>,
     out: Vec<Event<'a>>,
@@ -832,7 +1027,7 @@ impl<'a> Writer<'a> {
             }
             Target::File(path) => format!(
                 "<a href=\"{}\" target=\"_blank\" rel=\"noopener\"{t_attr}>",
-                escape_html(&(self.file_url)(&path))
+                escape_html(&(self.urls.file)(&path))
             ),
             Target::Anchor(a) => format!(
                 "<a href=\"#{0}\" data-anchor=\"{0}\"{t_attr}>",
@@ -860,7 +1055,7 @@ impl<'a> Writer<'a> {
 
     fn image_src(&mut self, off: usize, dest: &str, wiki: bool) -> Option<String> {
         match resolve(self.index, self.page, dest, wiki, true) {
-            Target::File(p) | Target::Page { path: p, .. } => Some((self.file_url)(&p)),
+            Target::File(p) | Target::Page { path: p, .. } => Some((self.urls.file)(&p)),
             Target::External(u) => Some(u),
             Target::Anchor(_) => None,
             Target::Broken(p) => {
@@ -874,7 +1069,118 @@ impl<'a> Writer<'a> {
         }
     }
 
-    fn start(&mut self, tag: Tag<'a>, off: usize) {
+    fn raw_html(&mut self, s: &str, off: usize) {
+        if self.image.is_some() {
+            self.text(s);
+            return;
+        }
+        let mut rest = s;
+        while let Some(i) = rest.find('<') {
+            match parse_tag(&rest[i..]) {
+                Some(t) => {
+                    if i > 0 {
+                        self.text(&rest[..i]);
+                    }
+                    self.raw_tag(&t, off);
+                    rest = &rest[i + t.len..];
+                }
+                None => {
+                    self.text(&rest[..=i]);
+                    rest = &rest[i + 1..];
+                }
+            }
+        }
+        if !rest.is_empty() {
+            self.text(rest);
+        }
+    }
+
+    fn raw_tag(&mut self, t: &RawTag, off: usize) {
+        if t.close {
+            if let Some(at) = self.raw_open.iter().rposition(|n| *n == t.name) {
+                for n in self.raw_open.split_off(at).into_iter().rev() {
+                    self.html(format!("</{n}>"));
+                }
+            }
+            return;
+        }
+        if t.name == "iframe" {
+            let html = self.iframe(t, off);
+            self.html(html);
+            return;
+        }
+        let class = t
+            .attr("class")
+            .and_then(safe_class)
+            .map(|c| format!(" class=\"{c}\""))
+            .unwrap_or_default();
+        self.html(format!("<{}{class}>", t.name));
+        if !VOID_TAGS.contains(&t.name) {
+            self.raw_open.push(t.name);
+        }
+    }
+
+    fn finish_carry(&mut self) {
+        if self.carry {
+            self.carry = false;
+            self.close_raw();
+            self.close_ai();
+            self.html("</div>".into());
+        }
+    }
+
+    fn close_raw(&mut self) {
+        while let Some(n) = self.raw_open.pop() {
+            self.html(format!("</{n}>"));
+        }
+    }
+
+    fn iframe(&mut self, t: &RawTag, off: usize) -> String {
+        let src = t.attr("src").unwrap_or("");
+        match resolve_embed(self.index, self.page, src) {
+            Target::File(path) => {
+                let mut attrs = String::new();
+                for k in ["width", "height"] {
+                    if let Some(v) = t.attr(k).and_then(safe_dim) {
+                        attrs.push_str(&format!(" {k}=\"{v}\""));
+                    }
+                }
+                if let Some(title) = t.attr("title").map(strip_marks) {
+                    attrs.push_str(&format!(" title=\"{}\"", escape_html(&title)));
+                }
+                format!(
+                    "<iframe class=\"md-embed\" src=\"{}\" sandbox=\"allow-scripts\" loading=\"lazy\" referrerpolicy=\"no-referrer\"{attrs}></iframe>",
+                    escape_html(&(self.urls.embed)(&path))
+                )
+            }
+            Target::External(u) => {
+                self.warn(
+                    off,
+                    format!(
+                        "embedded page '{u}' is shown as a link: only project files are embedded"
+                    ),
+                );
+                format!(
+                    "<a class=\"md-embed-link\" href=\"{0}\" target=\"_blank\" rel=\"noopener noreferrer nofollow\">{0}</a>",
+                    escape_html(&u)
+                )
+            }
+            Target::Unsafe(s) => {
+                self.warn(off, format!("iframe with a '{s}:' URL removed"));
+                String::new()
+            }
+            Target::Broken(p) | Target::Page { path: p, .. } | Target::Anchor(p) => {
+                self.warn(off, format!("missing embedded file '{p}'"));
+                format!(
+                    "<span class=\"md-broken\">[embedded file {}]</span>",
+                    escape_html(&p)
+                )
+            }
+        }
+    }
+
+    fn start(&mut self, tag: Tag<'a>, range: std::ops::Range<usize>) {
+        let off = range.start;
         if self.image.is_some() {
             return;
         }
@@ -904,6 +1210,21 @@ impl<'a> Writer<'a> {
             }
             return;
         }
+        if self.carry {
+            let continues = match &tag {
+                Tag::Paragraph => true,
+                Tag::HtmlBlock => allowed_html(&self.prep.text[range.clone()]),
+                _ => false,
+            };
+            if continues {
+                self.carry = false;
+                self.raw_block = true;
+                self.blocks.push(true);
+                self.marker(off);
+                return;
+            }
+            self.finish_carry();
+        }
         self.close_ai();
         let inline = inline_container(&tag);
         match tag {
@@ -914,7 +1235,19 @@ impl<'a> Writer<'a> {
             Tag::Heading { level, .. } => {
                 self.heading = Some((self.out.len(), level as u8, String::new(), off));
             }
-            Tag::HtmlBlock => self.html("<pre class=\"md-raw\">".into()),
+            Tag::Paragraph if has_block_html(&self.prep.text[range.clone()]) => {
+                self.raw_block = true;
+                self.html("<div class=\"md-html\">".into());
+            }
+            Tag::HtmlBlock => {
+                self.raw_block = allowed_html(&self.prep.text[range]);
+                let open = if self.raw_block {
+                    "<div class=\"md-html\">"
+                } else {
+                    "<pre class=\"md-raw\">"
+                };
+                self.html(open.into());
+            }
             Tag::FootnoteDefinition(name) => {
                 let n = self.footnote(&name);
                 self.html(format!(
@@ -977,6 +1310,17 @@ impl<'a> Writer<'a> {
             self.in_meta = false;
             return;
         }
+        self.finish_carry();
+        if self.raw_block
+            && !self.raw_open.is_empty()
+            && matches!(tag, TagEnd::Paragraph | TagEnd::HtmlBlock)
+        {
+            self.raw_block = false;
+            self.carry = true;
+            self.blocks.pop();
+            return;
+        }
+        self.close_raw();
         self.close_ai();
         self.blocks.pop();
         match tag {
@@ -1001,7 +1345,15 @@ impl<'a> Writer<'a> {
                     self.html(format!("</h{level}>"));
                 }
             }
-            TagEnd::HtmlBlock => self.html("</pre>".into()),
+            TagEnd::Paragraph if self.raw_block => {
+                self.raw_block = false;
+                self.html("</div>".into());
+            }
+            TagEnd::HtmlBlock => {
+                let close = if self.raw_block { "</div>" } else { "</pre>" };
+                self.raw_block = false;
+                self.html(close.into());
+            }
             TagEnd::FootnoteDefinition => self.html("</div>".into()),
             t => self.out.push(Event::End(t)),
         }
@@ -1010,10 +1362,12 @@ impl<'a> Writer<'a> {
 
     fn event(&mut self, ev: Event<'a>, range: std::ops::Range<usize>) {
         match ev {
-            Event::Start(tag) => self.start(tag, range.start),
+            Event::Start(tag) => self.start(tag, range),
             Event::End(tag) => self.end(tag),
             Event::Text(t) if self.in_meta => self.meta.push_str(&t),
-            Event::Text(t) | Event::Html(t) | Event::InlineHtml(t) => self.text(&t),
+            Event::Html(t) if self.raw_block => self.raw_html(&t, range.start),
+            Event::InlineHtml(t) => self.raw_html(&t, range.start),
+            Event::Text(t) | Event::Html(t) => self.text(&t),
             Event::Code(c) => {
                 if self.image.is_some() {
                     self.text(&c);
@@ -1060,12 +1414,7 @@ fn meta_title(meta: &str) -> Option<String> {
     })
 }
 
-fn render_page(
-    path: &str,
-    src: &str,
-    index: &FileIndex,
-    file_url: &dyn Fn(&str) -> String,
-) -> Rendered {
+fn render_page(path: &str, src: &str, index: &FileIndex, urls: &Urls) -> Rendered {
     let prep = Prepared::new(src);
     let mut lines = vec![0];
     lines.extend(src.match_indices('\n').map(|(i, _)| i + 1));
@@ -1079,8 +1428,11 @@ fn render_page(
     let mut w = Writer {
         page: path,
         index,
-        file_url,
+        urls,
         prep: &prep,
+        raw_open: Vec::new(),
+        raw_block: false,
+        carry: false,
         lines,
         out: Vec::new(),
         blocks: Vec::new(),
@@ -1100,6 +1452,7 @@ fn render_page(
     for (ev, range) in Parser::new_ext(&prep.text, opts).into_offset_iter() {
         w.event(ev, range);
     }
+    w.finish_carry();
     w.close_ai();
     let mut html = String::new();
     pulldown_cmark::html::push_html(&mut html, w.out.into_iter());
@@ -1114,7 +1467,7 @@ fn render_page(
 }
 
 /// Reads and renders a project's pages (blocking).
-fn build_site(src: &std::path::Path, project: &str) -> Site {
+fn build_site(src: &std::path::Path, project: &str, token: &str) -> Site {
     let mut files = Vec::new();
     let mut sources = Vec::new();
     let mut skipped = Vec::new();
@@ -1133,8 +1486,18 @@ fn build_site(src: &std::path::Path, project: &str) -> Site {
     }
     files.sort();
     sources.sort();
-    let url = |p: &str| format!("/api/projects/{project}/file?path={}", encode_component(p));
-    let mut site = render_site(&files, &sources, &url);
+    let file = |p: &str| format!("/api/projects/{project}/file?path={}", encode_component(p));
+    let embed = |p: &str| {
+        format!(
+            "/api/projects/{project}/embed/{token}/{}",
+            encode_component(p)
+        )
+    };
+    let urls = Urls {
+        file: &file,
+        embed: &embed,
+    };
+    let mut site = render_site(&files, &sources, &urls);
     for s in skipped {
         site.issues.push(Issue {
             level: "warning".into(),
@@ -1158,9 +1521,13 @@ pub async fn compile(state: &SharedState, id: &str, main: &str) -> AppResult<Val
             room.flush_locked().await?;
         }
         let pid = id.to_string();
-        tokio::task::spawn_blocking(move || build_site(&src, &pid))
-            .await
-            .map_err(anyhow::Error::from)?
+        let dir = build.clone();
+        tokio::task::spawn_blocking(move || -> std::io::Result<Site> {
+            let token = crate::files::embed_token(&dir)?;
+            Ok(build_site(&src, &pid, &token))
+        })
+        .await
+        .map_err(anyhow::Error::from)??
     };
     tokio::fs::create_dir_all(&build).await?;
     let tmp = build.join(format!("{SITE_FILE}.tmp"));
@@ -1235,9 +1602,14 @@ mod tests {
             .iter()
             .map(|(p, t)| (p.to_string(), t.to_string()))
             .collect();
-        render_site(&files, &sources, &|p| {
-            format!("/f?path={}", encode_component(p))
-        })
+        render_site(
+            &files,
+            &sources,
+            &Urls {
+                file: &|p| format!("/f?path={}", encode_component(p)),
+                embed: &|p| format!("/e/t/{}", encode_component(p)),
+            },
+        )
     }
 
     fn html(src: &str) -> String {
@@ -1347,6 +1719,118 @@ mod tests {
         assert!(h.contains(r#"rel="noopener noreferrer nofollow""#), "{h}");
         let s = site(&[("p.md", "[a](javascript:alert(1))")], &[]);
         assert_eq!(s.issues.len(), 1);
+    }
+
+    const FIGURE: &str = "<div class=\"l-page\">\n  <iframe src=\"{{ 'assets/html/fig/anim.html' | relative_url }}\" frameborder=\"0\" scrolling=\"no\" height=\"480px\" width=\"100%\"></iframe>\n</div>\n<div class=\"fig-caption\"><strong>Figure 1.</strong> A caption. Press Space to pause.</div>";
+
+    fn figure(src: &str) -> Site {
+        site(
+            &[("blog/post.md", src)],
+            &["blog/assets/html/fig/anim.html"],
+        )
+    }
+
+    #[test]
+    fn figure_html_and_iframes_pass_through() {
+        let iframe = r#"<iframe class="md-embed" src="/e/t/blog/assets/html/fig/anim.html" sandbox="allow-scripts" loading="lazy" referrerpolicy="no-referrer" width="100%" height="480"></iframe>"#;
+        for src in [
+            format!("Intro.\n\n{FIGURE}\n\nAfter."),
+            format!("Intro.\n\n\\AIadd[fig1]{{{FIGURE}}}\n- item\n\nAfter."),
+            format!("Intro.\n\n\\AIadd[fig1]{{{FIGURE}}}\n\nAfter."),
+        ] {
+            let s = figure(&src);
+            let h = &s.pages[0].html;
+            assert!(s.issues.is_empty(), "{:?}", s.issues);
+            assert!(h.contains(iframe), "{h}");
+            let page = h.split(r#"<div class="md-l-page">"#).nth(1).unwrap_or("");
+            assert!(
+                page.split("</div>").next().unwrap().contains("<iframe"),
+                "{h}"
+            );
+            assert!(
+                h.contains(r#"<div class="md-fig-caption"><strong>Figure 1.</strong> A caption."#),
+                "{h}"
+            );
+            assert!(
+                h.split("<p>")
+                    .skip(1)
+                    .all(|p| !p.split("</p>").next().unwrap().contains("<div")),
+                "{h}"
+            );
+            assert!(!h.contains("&lt;") && !h.contains("md-raw"), "{h}");
+            assert!(
+                !h.contains("frameborder") && !h.contains("relative_url"),
+                "{h}"
+            );
+            assert_eq!(
+                h.matches("<div").count(),
+                h.matches("</div>").count(),
+                "{h}"
+            );
+        }
+    }
+
+    #[test]
+    fn embed_sources_resolve() {
+        let s = site(
+            &[(
+                "blog/post.md",
+                "<iframe src=\"/assets/a.html\"></iframe>\n\n<iframe src=\"{{ site.baseurl }}/assets/a.html\"></iframe>\n\n<iframe src=\"../top.html\"></iframe>",
+            )],
+            &["blog/assets/a.html", "top.html"],
+        );
+        let h = &s.pages[0].html;
+        assert_eq!(
+            h.matches(r#"src="/e/t/blog/assets/a.html""#).count(),
+            2,
+            "{h}"
+        );
+        assert!(h.contains(r#"src="/e/t/top.html""#), "{h}");
+        assert!(s.issues.is_empty(), "{:?}", s.issues);
+    }
+
+    #[test]
+    fn raw_html_stays_inert() {
+        let s = figure(
+            "<iframe src=\"assets/html/fig/anim.html\" onload=\"alert(1)\" srcdoc=\"<script>alert(1)</script>\" sandbox=\"allow-same-origin allow-scripts\" style=\"x\" height=\"1;x\"></iframe>\n\n\
+             <iframe src=\"javascript:alert(1)\"></iframe>\n\n<iframe src=\"https://evil.example/\"></iframe>\n\n<iframe src=\"nope.html\"></iframe>\n\n\
+             x <div class=\"a\" onclick=\"alert(1)\" id=\"app\" style=\"color:red\">y</div> <div class=\"a&quot;b\"> <span \u{E000}0\u{E001}>z</span>\n\n\
+             </div></div></span> <details open>d</details> <div x='>'>w</div>",
+        );
+        let h = &s.pages[0].html;
+        assert_eq!(h.matches("<iframe").count(), 1, "{h}");
+        assert!(h.contains(r#"sandbox="allow-scripts" loading"#), "{h}");
+        for bad in [
+            "onload",
+            "srcdoc=",
+            "allow-same-origin",
+            "style=",
+            "onclick",
+            "id=\"app\"",
+            "<details",
+            "javascript:",
+            "<a class=\"a&quot;",
+        ] {
+            assert!(!h.contains(bad), "{bad}: {h}");
+        }
+        assert!(
+            h.contains(r#"<a class="md-embed-link" href="https://evil.example/""#),
+            "{h}"
+        );
+        assert!(h.contains("md-broken"), "{h}");
+        assert!(h.contains(r#"<div class="md-a">y</div>"#), "{h}");
+        assert!(h.contains("<div>"), "{h}");
+        assert_eq!(
+            h.matches("<div").count(),
+            h.matches("</div>").count(),
+            "{h}"
+        );
+        assert_eq!(
+            h.matches("<span").count(),
+            h.matches("</span>").count(),
+            "{h}"
+        );
+        assert_eq!(s.issues.len(), 3, "{:?}", s.issues);
     }
 
     #[test]

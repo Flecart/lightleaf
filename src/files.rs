@@ -3,7 +3,7 @@ use crate::{
     collab::flush_project,
     error::{AppError, AppResult},
     state::{Role, SharedState},
-    util::{is_text, is_text_ext, join_safe},
+    util::{is_text, is_text_ext, join_safe, random_token},
 };
 use axum::{
     Json,
@@ -108,6 +108,11 @@ pub async fn tree(
     Ok(Json(entries))
 }
 
+const EMBED_TOKEN_FILE: &str = ".embed-token";
+const EMBED_CSP: &str = "sandbox allow-scripts; default-src 'none'; script-src 'self' 'unsafe-inline' blob:; \
+    style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; \
+    connect-src 'self'; worker-src 'self' blob:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'";
+
 #[derive(Deserialize)]
 pub struct PathQuery {
     path: String,
@@ -164,6 +169,74 @@ fn served_type(rel: &str) -> (String, Option<&'static str>) {
         }
         _ => ("application/octet-stream".into(), sandbox),
     }
+}
+
+pub fn embed_token(build: &std::path::Path) -> std::io::Result<String> {
+    let path = build.join(EMBED_TOKEN_FILE);
+    if let Ok(t) = std::fs::read_to_string(&path)
+        && t.len() == 64
+        && t.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return Ok(t);
+    }
+    std::fs::create_dir_all(build)?;
+    let t = random_token(32);
+    let tmp = build.join(format!("{EMBED_TOKEN_FILE}.tmp"));
+    std::fs::write(&tmp, &t)?;
+    std::fs::rename(&tmp, &path)?;
+    Ok(t)
+}
+
+pub async fn embed(
+    State(state): State<SharedState>,
+    Path((id, token, path)): Path<(String, String, String)>,
+) -> AppResult<Response> {
+    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return Err(AppError::not_found());
+    }
+    let expected =
+        tokio::fs::read_to_string(state.cfg.project_build_dir(&id).join(EMBED_TOKEN_FILE))
+            .await
+            .map_err(|_| AppError::not_found())?;
+    let same = expected.len() == token.len()
+        && expected
+            .bytes()
+            .zip(token.bytes())
+            .fold(0u8, |acc, (a, b)| acc | (a ^ b))
+            == 0;
+    if !same {
+        return Err(AppError::not_found());
+    }
+    flush_project(&state, &id).await?;
+    let root = state.cfg.project_dir(&id);
+    let (rel, full) = join_safe(&root, &path)?;
+    let (Ok(root), Ok(full)) = (
+        tokio::fs::canonicalize(&root).await,
+        tokio::fs::canonicalize(&full).await,
+    ) else {
+        return Err(AppError::not_found());
+    };
+    if !full.starts_with(&root) || !tokio::fs::metadata(&full).await.is_ok_and(|m| m.is_file()) {
+        return Err(AppError::not_found());
+    }
+    let bytes = tokio::fs::read(&full).await?;
+    let mime = mime_guess::from_path(&rel).first_or_octet_stream();
+    let content_type = match (mime.type_().as_str(), mime.subtype().as_str()) {
+        (_, "javascript") => "text/javascript; charset=utf-8".to_string(),
+        ("text", _) => format!("{mime}; charset=utf-8"),
+        _ => mime.to_string(),
+    };
+    Ok((
+        [
+            (header::CONTENT_TYPE, content_type),
+            (header::CACHE_CONTROL, "no-cache".into()),
+            (header::CONTENT_SECURITY_POLICY, EMBED_CSP.into()),
+            (header::ACCESS_CONTROL_ALLOW_ORIGIN, "*".into()),
+            (header::REFERRER_POLICY, "no-referrer".into()),
+        ],
+        bytes,
+    )
+        .into_response())
 }
 
 #[derive(Deserialize)]
