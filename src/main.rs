@@ -167,6 +167,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/projects/{id}/compile", post(compile::compile))
         .route("/projects/{id}/output/{name}", get(compile::output))
         .route("/projects/{id}/markdown", get(markdown::page))
+        .route("/projects/{id}/embed/{token}/{*path}", get(files::embed))
         .route("/projects/{id}/synctex/pdf", get(compile::synctex_from_pdf))
         .route(
             "/projects/{id}/synctex/code",

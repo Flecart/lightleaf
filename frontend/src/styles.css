@@ -309,6 +309,8 @@ body.dragging iframe, body.dragging .pdf-scroll { pointer-events: none; }
 .md-body a.md-broken { color: var(--danger); text-decoration: underline dashed; cursor: help; }
 .md-body span.md-broken { color: var(--danger); font-style: italic; }
 .md-body img { max-width: 100%; height: auto; }
+.md-body iframe.md-embed { display: block; max-width: 100%; border: 0; margin: 0 0 1em; }
+.md-body .md-html { margin: 0 0 1em; }
 .md-body code { background: var(--panel-2); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; font-size: 0.88em; }
 .md-body pre { background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; overflow: auto; }
 .md-body pre code { background: none; border: 0; padding: 0; }
