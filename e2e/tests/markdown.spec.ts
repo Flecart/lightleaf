@@ -232,6 +232,34 @@ test('review markup macros are configured per account in settings', async ({ pag
   }
 });
 
+test('renders HTML lists with links, such as a TL;DR box', async ({ page }) => {
+  await openNewProject(page, 'markdown');
+  await setEditorText(
+    page,
+    [
+      '<div class="tldr">',
+      '<div class="tldr-title">TL;DR</div>',
+      '<ul class="tldr-list">',
+      '<li><a class="tldr-tag t1" href="#the-end">1. Self-enforcing</a><strong>Bold claim.</strong> Detail.</li>',
+      '</ul>',
+      '</div>',
+      '',
+      '## The end',
+      '',
+      'Last words.',
+      '',
+    ].join('\n'),
+  );
+  await recompile(page);
+  const body = page.locator('.md-body');
+  await expect(body.locator('.md-tldr .md-tldr-title')).toHaveText('TL;DR');
+  await expect(body.locator('ul.md-tldr-list > li strong')).toHaveText('Bold claim.');
+  await expect(body).not.toContainText('<li>');
+  const tag = body.locator('a.md-tldr-tag');
+  await expect(tag).toHaveText('1. Self-enforcing');
+  await expect(tag).toHaveAttribute('href', '#md-the-end');
+});
+
 test('formats with Markdown shortcuts and outlines headings', async ({ page }) => {
   await openNewProject(page, 'markdown');
   await setEditorText(page, '# Top\n\nword\n\n## Section two\n\n```\n# not a heading\n```\n');

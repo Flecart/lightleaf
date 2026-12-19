@@ -411,8 +411,13 @@ const ALLOWED_TAGS: &[&str] = &[
     "sub",
     "sup",
     "mark",
+    "code",
     "br",
     "hr",
+    "ul",
+    "ol",
+    "li",
+    "a",
     "iframe",
 ];
 const VOID_TAGS: &[&str] = &["br", "hr"];
@@ -516,6 +521,15 @@ fn allowed_html(block: &str) -> bool {
     true
 }
 
+/// Undo the character references an attribute value commonly carries (`&amp;` in a URL query).
+fn unescape_attr(v: &str) -> String {
+    v.replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
+}
+
 fn safe_class(c: &str) -> Option<String> {
     let names: Vec<String> = c
         .split_ascii_whitespace()
@@ -530,7 +544,7 @@ fn safe_class(c: &str) -> Option<String> {
     (!names.is_empty()).then(|| names.join(" "))
 }
 
-const BLOCK_TAGS: &[&str] = &["div", "p", "figure", "figcaption", "hr"];
+const BLOCK_TAGS: &[&str] = &["div", "p", "figure", "figcaption", "hr", "ul", "ol", "li"];
 
 fn has_block_html(text: &str) -> bool {
     text.match_indices('<')
@@ -1007,7 +1021,16 @@ impl<'a> Writer<'a> {
         }
     }
 
-    fn link_open(&mut self, off: usize, dest: &str, title: &str, wiki: bool) -> bool {
+    /// Open a link to `dest`, with `class` (already safe) added to the generated one. False when
+    /// the URL was unsafe and nothing was emitted.
+    fn link_open(
+        &mut self,
+        off: usize,
+        dest: &str,
+        title: &str,
+        wiki: bool,
+        class: Option<&str>,
+    ) -> bool {
         let title = strip_marks(title);
         let t_attr = if title.is_empty() {
             String::new()
@@ -1048,6 +1071,13 @@ impl<'a> Writer<'a> {
                 self.warn(off, format!("link with a '{s}:' URL removed"));
                 return false;
             }
+        };
+        let tag = match class {
+            Some(c) if tag.starts_with("<a class=\"") => {
+                tag.replacen("<a class=\"", &format!("<a class=\"{c} "), 1)
+            }
+            Some(c) => tag.replacen("<a", &format!("<a class=\"{c}\""), 1),
+            None => tag,
         };
         self.html(tag);
         true
@@ -1109,11 +1139,21 @@ impl<'a> Writer<'a> {
             self.html(html);
             return;
         }
-        let class = t
-            .attr("class")
-            .and_then(safe_class)
-            .map(|c| format!(" class=\"{c}\""))
-            .unwrap_or_default();
+        let safe = t.attr("class").and_then(safe_class);
+        if t.name == "a" {
+            // keep: a link inside a link is invalid HTML; the browser would close the outer one early.
+            if !self.link_stack.is_empty() || self.raw_open.contains(&"a") {
+                return;
+            }
+            if let Some(href) = t.attr("href") {
+                let title = t.attr("title").map(unescape_attr).unwrap_or_default();
+                if self.link_open(off, &unescape_attr(href), &title, false, safe.as_deref()) {
+                    self.raw_open.push("a");
+                }
+                return;
+            }
+        }
+        let class = safe.map(|c| format!(" class=\"{c}\"")).unwrap_or_default();
         self.html(format!("<{}{class}>", t.name));
         if !VOID_TAGS.contains(&t.name) {
             self.raw_open.push(t.name);
@@ -1193,7 +1233,7 @@ impl<'a> Writer<'a> {
                     ..
                 } => {
                     let wiki = matches!(link_type, LinkType::WikiLink { .. });
-                    let emitted = self.link_open(off, &dest_url, &title, wiki);
+                    let emitted = self.link_open(off, &dest_url, &title, wiki, None);
                     self.link_stack.push(emitted);
                 }
                 Tag::Image {
@@ -1787,6 +1827,52 @@ mod tests {
         );
         assert!(h.contains(r#"src="/e/t/top.html""#), "{h}");
         assert!(s.issues.is_empty(), "{:?}", s.issues);
+    }
+
+    #[test]
+    fn html_lists_and_links_render() {
+        let s = site(
+            &[
+                (
+                    "post.md",
+                    "<div class=\"tldr\">\n<div class=\"tldr-title\">TL;DR</div>\n<p class=\"tldr-lead\">A law works when:</p>\n<ul class=\"tldr-list\">\n\
+                     <li><a class=\"tldr-tag t1\" href=\"#1-self-enforcing\">1. Self-enforcing</a><strong>Point to an equilibrium.</strong> Text.</li>\n\
+                     <li><a href=\"other.md\">other</a> <a href=\"https://x.example/?a=1&amp;b=2\">x</a> <a href=\"javascript:alert(1)\">bad</a> <code>c</code></li>\n\
+                     </ul>\n</div>\n\n## 1. Self-enforcing\n\nBody.",
+                ),
+                ("other.md", "# Other"),
+            ],
+            &[],
+        );
+        let page = |p: &str| s.pages.iter().find(|x| x.path == p).unwrap();
+        let h = &page("post.md").html;
+        assert!(!h.contains("&lt;") && !h.contains("md-raw"), "{h}");
+        assert!(h.contains(r#"<ul class="md-tldr-list">"#), "{h}");
+        assert!(
+            h.contains(r##"<a class="md-tldr-tag md-t1" href="#md-1-self-enforcing" data-anchor="md-1-self-enforcing">1. Self-enforcing</a><strong>"##),
+            "{h}"
+        );
+        assert!(h.contains(r#"id="md-1-self-enforcing""#), "{h}");
+        assert!(h.contains(r#"class="md-page-link" href="other.md""#), "{h}");
+        assert!(
+            h.contains(r#"href="https://x.example/?a=1&amp;b=2""#),
+            "{h}"
+        );
+        assert!(!h.contains("javascript:") && h.contains(" bad "), "{h}");
+        assert!(h.contains("<code>c</code>"), "{h}");
+        assert_eq!(
+            page("other.md").backlinks.len(),
+            1,
+            "{:?}",
+            page("other.md")
+        );
+        for t in ["div", "ul", "li", "a", "p"] {
+            assert_eq!(
+                h.matches(&format!("<{t}>")).count() + h.matches(&format!("<{t} ")).count(),
+                h.matches(&format!("</{t}>")).count(),
+                "{t}: {h}"
+            );
+        }
     }
 
     #[test]
