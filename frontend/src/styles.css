@@ -323,6 +323,11 @@ body.dragging iframe, body.dragging .pdf-scroll { pointer-events: none; }
 .md-body .math-display { display: block; text-align: center; margin: 0.6em 0; }
 .md-body .footnote-definition { font-size: 0.9em; color: var(--muted); display: flex; gap: 6px; }
 .md-body .footnote-definition p { margin: 0; }
+.md-body .md-cite { white-space: nowrap; }
+.md-body .md-cite a { text-decoration: none; }
+.md-body .md-references { margin-top: 2em; border-top: 1px solid var(--border); font-size: 0.9em; }
+.md-body .md-references h2 { font-size: 1.1em; }
+.md-body .md-references li { margin-bottom: 0.4em; }
 .md-body ins.ai-add { background: color-mix(in srgb, #1a8f3c 16%, transparent); color: inherit; text-decoration: none; border-bottom: 2px solid #1a8f3c; }
 .md-body del.ai-del, .md-body del.ai-delmoved { background: color-mix(in srgb, #c62828 12%, transparent); text-decoration-color: #c62828; }
 .md-body del.ai-delmoved { text-decoration-style: double; }

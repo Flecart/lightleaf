@@ -260,6 +260,28 @@ test('renders HTML lists with links, such as a TL;DR box', async ({ page }) => {
   await expect(tag).toHaveAttribute('href', '#md-the-end');
 });
 
+test('resolves Distill citations against the front matter bibliography', async ({ page }) => {
+  const id = await openNewProject(page, 'markdown');
+  const bib = '@article{smith2020, author = {Smith, John and Doe, Jane}, title = {{Deep} Things}, year = 2020, url = {https://example.org/deep}}\n';
+  expect((await page.request.post(`/api/projects/${id}/files`, { data: { path: 'refs.bib', content: bib } })).ok()).toBeTruthy();
+  await setEditorText(
+    page,
+    ['---', 'bibliography: refs.bib', '---', '', 'As shown <d-cite key="smith2020"></d-cite>, and <d-cite key="nope"></d-cite>.', '', ...Array(40).fill('Filler.\n'), 'End.', ''].join('\n'),
+  );
+  await recompile(page);
+  const body = page.locator('.md-body');
+  const cite = body.locator('.md-cite a').first();
+  await expect(cite).toHaveText('1');
+  await expect(cite).toHaveAttribute('title', 'Smith and Doe, 2020. Deep Things');
+  await expect(body.locator('.md-cite a.md-broken')).toHaveText('?');
+  const ref = body.locator('.md-references li#md-cite-1');
+  await expect(ref).toContainText('John Smith and Jane Doe (2020).');
+  await expect(ref.locator('a')).toHaveAttribute('href', 'https://example.org/deep');
+  await cite.click();
+  await expect(ref).toBeInViewport();
+  await expect(page).toHaveURL(new RegExp(`#/project/${id}`));
+});
+
 test('formats with Markdown shortcuts and outlines headings', async ({ page }) => {
   await openNewProject(page, 'markdown');
   await setEditorText(page, '# Top\n\nword\n\n## Section two\n\n```\n# not a heading\n```\n');

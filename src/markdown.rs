@@ -15,6 +15,7 @@
 //! AI edit markup (`\AIadd`, `\AIdel`, `\AIdelmoved`, `\AInote`) uses the LaTeX syntax so the
 //! editor's accept/reject tools work unchanged; it is shown as insertions, deletions and notes.
 
+use crate::bibtex::{self, Entry};
 use crate::{
     auth::User,
     error::{AppError, AppResult},
@@ -40,6 +41,16 @@ const MAX_PAGE_BYTES: u64 = 4 << 20;
 const OPEN: char = '\u{E000}';
 const SEP: char = '\u{E001}';
 const CLOSE: char = '\u{E002}';
+
+/// Parsed bibliographies by project path.
+type Bibs = HashMap<String, HashMap<String, Entry>>;
+
+/// Larger `.bib` files are not read.
+const MAX_BIB_BYTES: u64 = 4 << 20;
+
+fn is_bib(path: &str) -> bool {
+    path.to_ascii_lowercase().ends_with(".bib")
+}
 
 pub fn is_page(path: &str) -> bool {
     let p = path.to_ascii_lowercase();
@@ -106,11 +117,17 @@ pub struct Urls<'a> {
 
 /// Renders every page. `files` lists every file of the project (pages included) so links to
 /// figures and attachments resolve; `urls` turns a project path into a URL for them.
+/// Renders every page in `sources`; `.bib` files among them are the bibliographies pages cite from.
 pub fn render_site(files: &[String], sources: &[(String, String)], urls: &Urls) -> Site {
     let index = FileIndex::new(files);
+    let bibs: Bibs = sources
+        .iter()
+        .filter(|(p, _)| is_bib(p))
+        .map(|(p, t)| (p.clone(), bibtex::parse(t)))
+        .collect();
     let mut site = Site::default();
-    for (path, text) in sources {
-        let r = render_page(path, text, &index, urls);
+    for (path, text) in sources.iter().filter(|(p, _)| is_page(p)) {
+        let r = render_page(path, text, &index, &bibs, urls);
         site.issues.extend(r.issues);
         site.pages.push(Page {
             path: path.clone(),
@@ -419,6 +436,7 @@ const ALLOWED_TAGS: &[&str] = &[
     "li",
     "a",
     "iframe",
+    "d-cite",
 ];
 const VOID_TAGS: &[&str] = &["br", "hr"];
 
@@ -500,6 +518,15 @@ fn parse_tag(s: &str) -> Option<RawTag> {
     }
     let len = i + 1;
     if s[..len].contains([OPEN, SEP, CLOSE]) {
+        return None;
+    }
+    // keep: a <d-cite> without keys (prose that mentions the tag) stays literal text.
+    if name == "d-cite"
+        && !close
+        && !attrs
+            .iter()
+            .any(|(k, v)| k == "key" && v.split(',').any(|x| !x.trim().is_empty()))
+    {
         return None;
     }
     Some(RawTag {
@@ -932,6 +959,11 @@ struct Writer<'a> {
     footnotes: HashMap<String, usize>,
     links: BTreeSet<String>,
     issues: Vec<Issue>,
+    bibs: &'a Bibs,
+    /// The page's bibliography, once the first citation looked it up (None inside: not found).
+    bib: Option<Option<&'a HashMap<String, Entry>>>,
+    /// Cited keys in order of first citation; the number of a key is its position + 1.
+    cited: Vec<String>,
 }
 
 impl<'a> Writer<'a> {
@@ -1139,6 +1171,11 @@ impl<'a> Writer<'a> {
             self.html(html);
             return;
         }
+        if t.name == "d-cite" {
+            let html = self.cite(t.attr("key").unwrap_or_default(), off);
+            self.html(html);
+            return;
+        }
         let safe = t.attr("class").and_then(safe_class);
         if t.name == "a" {
             // keep: a link inside a link is invalid HTML; the browser would close the outer one early.
@@ -1158,6 +1195,92 @@ impl<'a> Writer<'a> {
         if !VOID_TAGS.contains(&t.name) {
             self.raw_open.push(t.name);
         }
+    }
+
+    /// The page's bibliography: the `bibliography:` front matter file, looked up from the page's
+    /// folder upwards and then in `assets/bibliography/` (the al-folio layout). Warns once.
+    fn bibliography(&mut self, off: usize) -> Option<&'a HashMap<String, Entry>> {
+        if let Some(b) = self.bib {
+            return b;
+        }
+        let name = meta_value(&self.meta, "bibliography");
+        let found = name.as_deref().and_then(|name| {
+            let mut dir = dir_of(self.page);
+            loop {
+                if let Some(b) = join_path(dir, name).and_then(|p| self.bibs.get(&p)) {
+                    return Some(b);
+                }
+                if dir.is_empty() {
+                    break;
+                }
+                dir = dir_of(dir);
+            }
+            join_path("assets/bibliography", name).and_then(|p| self.bibs.get(&p))
+        });
+        match (&name, found) {
+            (None, _) => self.warn(
+                off,
+                "citation without a bibliography: add `bibliography: refs.bib` to the front matter"
+                    .into(),
+            ),
+            (Some(n), None) => self.warn(off, format!("bibliography '{n}' not found")),
+            _ => {}
+        }
+        self.bib = Some(found);
+        found
+    }
+
+    /// `[1, 2]` for `<d-cite key="a,b">`: numbered by first citation, linked to the reference list.
+    fn cite(&mut self, keys: &str, off: usize) -> String {
+        let bib = self.bibliography(off);
+        let mut parts = Vec::new();
+        for key in keys.split(',').map(str::trim).filter(|k| !k.is_empty()) {
+            match bib.and_then(|b| b.get(key)) {
+                Some(e) => {
+                    let n = match self.cited.iter().position(|k| k == key) {
+                        Some(i) => i + 1,
+                        None => {
+                            self.cited.push(key.to_string());
+                            self.cited.len()
+                        }
+                    };
+                    parts.push(format!(
+                        "<a href=\"#md-cite-{n}\" data-anchor=\"md-cite-{n}\" title=\"{}\">{n}</a>",
+                        escape_html(&cite_hint(e))
+                    ));
+                }
+                None => {
+                    if bib.is_some() {
+                        self.warn(off, format!("unknown citation key '{key}'"));
+                    }
+                    parts.push(format!(
+                        "<a class=\"md-broken\" title=\"{}\">?</a>",
+                        escape_html(&format!("No bibliography entry '{key}'"))
+                    ));
+                }
+            }
+        }
+        format!("<span class=\"md-cite\">[{}]</span>", parts.join(", "))
+    }
+
+    /// The numbered list of cited entries, after the page's content.
+    fn references(&mut self) {
+        let Some(Some(bib)) = self.bib else { return };
+        if self.cited.is_empty() {
+            return;
+        }
+        let mut html = String::from("<section class=\"md-references\"><h2>References</h2><ol>");
+        for (i, key) in self.cited.iter().enumerate() {
+            if let Some(e) = bib.get(key) {
+                html.push_str(&format!(
+                    "<li id=\"md-cite-{}\">{}</li>",
+                    i + 1,
+                    reference(e)
+                ));
+            }
+        }
+        html.push_str("</ol></section>");
+        self.html(html);
     }
 
     fn finish_carry(&mut self) {
@@ -1441,10 +1564,108 @@ impl<'a> Writer<'a> {
     }
 }
 
-/// `title:` from YAML front matter, without quotes.
-fn meta_title(meta: &str) -> Option<String> {
+/// "Smith et al., 2020. Title": the hover text of a citation.
+fn cite_hint(e: &Entry) -> String {
+    let names = e
+        .get("author")
+        .or(e.get("editor"))
+        .map(bibtex::names)
+        .unwrap_or_default();
+    let who = match names.as_slice() {
+        [] => String::new(),
+        [a] => bibtex::last_name(a).to_string(),
+        [a, b] => format!("{} and {}", bibtex::last_name(a), bibtex::last_name(b)),
+        [a, ..] => format!("{} et al.", bibtex::last_name(a)),
+    };
+    let year = entry_year(e).unwrap_or_default();
+    let head = [who, year]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(", ");
+    match e.get("title") {
+        Some(t) if head.is_empty() => t.to_string(),
+        Some(t) => format!("{head}. {t}"),
+        None => head,
+    }
+}
+
+fn entry_year(e: &Entry) -> Option<String> {
+    e.get("year")
+        .map(str::to_string)
+        .or_else(|| e.get("date").map(|d| d.chars().take(4).collect()))
+}
+
+/// One reference list item: authors (year). Title (linked). Venue.
+fn reference(e: &Entry) -> String {
+    let mut out = String::new();
+    let names = e
+        .get("author")
+        .or(e.get("editor"))
+        .map(bibtex::names)
+        .unwrap_or_default();
+    if !names.is_empty() {
+        let who = match names.as_slice() {
+            [a] => a.clone(),
+            [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+            [] => String::new(),
+        };
+        out.push_str(&escape_html(&who));
+    }
+    if let Some(y) = entry_year(e) {
+        out.push_str(&format!(" ({})", escape_html(&y)));
+    }
+    if !out.is_empty() {
+        out.push_str(". ");
+    }
+    let title = escape_html(e.get("title").unwrap_or("Untitled"));
+    let link = e
+        .get("url")
+        .filter(|u| matches!(scheme(u).as_deref(), Some("http" | "https")))
+        .map(str::to_string)
+        .or_else(|| {
+            e.get("doi").map(|d| {
+                let d = d.trim_start_matches("https://doi.org/");
+                format!(
+                    "https://doi.org/{}",
+                    encode_component(d).replace("%2F", "/")
+                )
+            })
+        });
+    match link {
+        Some(u) => out.push_str(&format!(
+            "<a href=\"{}\" target=\"_blank\" rel=\"noopener noreferrer nofollow\">{title}</a>.",
+            escape_html(&u)
+        )),
+        None => out.push_str(&format!("{title}.")),
+    }
+    let venue = [
+        "journal",
+        "booktitle",
+        "howpublished",
+        "publisher",
+        "institution",
+        "school",
+    ]
+    .iter()
+    .find_map(|f| e.get(f))
+    .map(str::to_string)
+    .or_else(|| {
+        e.get("eprint").map(|id| {
+            let archive = e.get("archiveprefix").unwrap_or("arXiv");
+            format!("{archive}:{id}")
+        })
+    });
+    if let Some(v) = venue {
+        out.push_str(&format!(" <em>{}</em>.", escape_html(&v)));
+    }
+    out
+}
+
+/// A plain `key: value` from YAML front matter, without quotes.
+fn meta_value(meta: &str, key: &str) -> Option<String> {
     meta.lines().find_map(|l| {
-        let v = l.strip_prefix("title:")?.trim();
+        let v = l.strip_prefix(key)?.strip_prefix(':')?.trim();
         let v = v
             .strip_prefix('"')
             .and_then(|v| v.strip_suffix('"'))
@@ -1454,7 +1675,12 @@ fn meta_title(meta: &str) -> Option<String> {
     })
 }
 
-fn render_page(path: &str, src: &str, index: &FileIndex, urls: &Urls) -> Rendered {
+/// `title:` from YAML front matter, without quotes.
+fn meta_title(meta: &str) -> Option<String> {
+    meta_value(meta, "title")
+}
+
+fn render_page(path: &str, src: &str, index: &FileIndex, bibs: &Bibs, urls: &Urls) -> Rendered {
     let prep = Prepared::new(src);
     let mut lines = vec![0];
     lines.extend(src.match_indices('\n').map(|(i, _)| i + 1));
@@ -1488,12 +1714,16 @@ fn render_page(path: &str, src: &str, index: &FileIndex, urls: &Urls) -> Rendere
         footnotes: HashMap::new(),
         links: BTreeSet::new(),
         issues: Vec::new(),
+        bibs,
+        bib: None,
+        cited: Vec::new(),
     };
     for (ev, range) in Parser::new_ext(&prep.text, opts).into_offset_iter() {
         w.event(ev, range);
     }
     w.finish_carry();
     w.close_ai();
+    w.references();
     let mut html = String::new();
     pulldown_cmark::html::push_html(&mut html, w.out.into_iter());
     Rendered {
@@ -1514,6 +1744,11 @@ fn build_site(src: &std::path::Path, project: &str, token: &str) -> Site {
     for (rel, full, meta) in crate::files::walk(src) {
         if !meta.is_file() {
             continue;
+        }
+        if is_bib(&rel) && meta.len() <= MAX_BIB_BYTES {
+            if let Ok(text) = std::fs::read_to_string(&full) {
+                sources.push((rel.clone(), text));
+            }
         }
         if is_page(&rel) {
             if meta.len() > MAX_PAGE_BYTES {
@@ -1873,6 +2108,106 @@ mod tests {
                 "{t}: {h}"
             );
         }
+    }
+
+    #[test]
+    fn citations_number_link_and_list_references() {
+        let bib = "% Cite with <d-cite key=\"...\"></d-cite> or [[@key]].\n\
+            @article{smith2020, author = {Smith, John and Doe, Jane and Roe, Rick}, title = {{Deep} Things}, journal = {J. Things}, year = 2020, doi = {10.1/x y}}\n\
+            @misc{solo, author = {Ann Lee}, title = {Solo <script>alert(1)</script>}, url = {javascript:alert(1)}, date = {2021-05-01}}\n\
+            @misc{web, title = {A Page}, url = {https://example.org/p?a=1&b=2}, eprint = {2601.00001}, archiveprefix = {arXiv}}";
+        let s = site(
+            &[
+                (
+                    "posts/post.md",
+                    "---\ntitle: Post\nbibliography: refs.bib\n---\n\n\
+                     # Heading <d-cite key=\"web\"></d-cite>\n\n\
+                     First <d-cite key=\"smith2020, solo\"></d-cite>, again <d-cite key=\"smith2020\"></d-cite>, \
+                     missing <d-cite key=\"nope\"></d-cite>.\n\n\
+                     \\AIadd{Added <d-cite key=\"web\"></d-cite>.} The bare <d-cite> tag is text.\n",
+                ),
+                (
+                    "posts/nobib.md",
+                    "Cite <d-cite key=\"a\"></d-cite> and <d-cite key=\"b\"></d-cite>.",
+                ),
+                (
+                    "posts/lost.md",
+                    "---\nbibliography: gone.bib\n---\n\nCite <d-cite key=\"a\"></d-cite>.",
+                ),
+                ("refs.bib", bib),
+            ],
+            &[],
+        );
+        let page = |p: &str| s.pages.iter().find(|x| x.path == p).unwrap();
+        let h = &page("posts/post.md").html;
+        assert_eq!(s.pages.len(), 3, "bib files are not pages");
+        assert!(
+            h.contains(r#"<h1 id="md-heading">"#),
+            "cite kept out of the slug: {h}"
+        );
+        assert_eq!(page("posts/post.md").title, "Post");
+        assert!(
+            h.contains(r##"<span class="md-cite">[<a href="#md-cite-2" data-anchor="md-cite-2" title="Smith et al., 2020. Deep Things">2</a>, <a href="#md-cite-3""##),
+            "{h}"
+        );
+        assert!(
+            h.contains(r##"again <span class="md-cite">[<a href="#md-cite-2""##),
+            "{h}"
+        );
+        assert!(
+            h.contains(
+                r#"<a class="md-broken" title="No bibliography entry &#39;nope&#39;">?</a>"#
+            ),
+            "{h}"
+        );
+        assert!(
+            h.contains(r##"<ins class="ai ai-add""##)
+                && h.contains(r##"Added <span class="md-cite">[<a href="#md-cite-1""##),
+            "{h}"
+        );
+        assert!(h.contains("The bare &lt;d-cite&gt; tag is text."), "{h}");
+        let refs = h
+            .split("<section class=\"md-references\">")
+            .nth(1)
+            .expect("references");
+        assert!(
+            refs.contains(r#"<li id="md-cite-1"><a href="https://example.org/p?a=1&amp;b=2""#),
+            "{refs}"
+        );
+        assert!(refs.contains("<em>arXiv:2601.00001</em>"), "{refs}");
+        assert!(refs.contains(r#"<li id="md-cite-2">John Smith, Jane Doe and Rick Roe (2020). <a href="https://doi.org/10.1/x%20y""#), "{refs}");
+        assert!(refs.contains("<em>J. Things</em>"), "{refs}");
+        assert!(
+            refs.contains(r#"<li id="md-cite-3">Ann Lee (2021). Solo &lt;script&gt;"#),
+            "{refs}"
+        );
+        assert!(!h.contains("javascript:") && !h.contains("<script"), "{h}");
+        assert_eq!(refs.matches("<li").count(), 3, "{refs}");
+        let warnings: Vec<_> = s
+            .issues
+            .iter()
+            .map(|i| (i.file.clone().unwrap_or_default(), i.message.clone()))
+            .collect();
+        assert!(
+            warnings.contains(&("posts/post.md".into(), "unknown citation key 'nope'".into())),
+            "{warnings:?}"
+        );
+        assert_eq!(
+            warnings
+                .iter()
+                .filter(|(f, _)| f == "posts/nobib.md")
+                .count(),
+            1,
+            "{warnings:?}"
+        );
+        assert!(
+            warnings.contains(&(
+                "posts/lost.md".into(),
+                "bibliography 'gone.bib' not found".into()
+            )),
+            "{warnings:?}"
+        );
+        assert!(!page("posts/nobib.md").html.contains("md-references"));
     }
 
     #[test]
