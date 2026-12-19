@@ -2,6 +2,7 @@
 
 mod assets;
 mod auth;
+mod bibtex;
 mod cli;
 mod collab;
 mod compile;
