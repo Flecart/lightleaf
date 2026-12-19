@@ -80,7 +80,32 @@ export function MarkdownPreview(props: Props) {
     scrollToId(a.id);
   }, [props.anchor?.nonce, props.page?.html]);
 
+  /** Embedded HTML figures the viewer started (by URL): they keep running when the preview is re-rendered. */
+  const started = useRef(new Set<string>());
+
+  /** Load a figure's frame (it is rendered without a src so animations do not start by themselves). */
+  const startEmbed = (play: Element) => {
+    const frame = play.parentElement?.querySelector<HTMLIFrameElement>('iframe[data-src]');
+    const src = frame?.dataset.src;
+    if (!frame || !src) return;
+    started.current.add(src);
+    frame.src = src;
+    play.remove();
+  };
+
+  useEffect(() => {
+    body.current?.querySelectorAll('button[data-embed-play]').forEach((b) => {
+      const src = b.parentElement?.querySelector<HTMLIFrameElement>('iframe[data-src]')?.dataset.src;
+      if (src && started.current.has(src)) startEmbed(b);
+    });
+  }, [props.page?.html]);
+
   const click = (e: MouseEvent) => {
+    const play = (e.target as Element).closest?.('button[data-embed-play]');
+    if (play && body.current?.contains(play)) {
+      startEmbed(play);
+      return;
+    }
     const a = (e.target as Element).closest?.('a');
     if (!a || !body.current?.contains(a)) return;
     if (a.dataset.page) {

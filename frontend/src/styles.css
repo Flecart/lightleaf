@@ -309,7 +309,15 @@ body.dragging iframe, body.dragging .pdf-scroll { pointer-events: none; }
 .md-body a.md-broken { color: var(--danger); text-decoration: underline dashed; cursor: help; }
 .md-body span.md-broken { color: var(--danger); font-style: italic; }
 .md-body img { max-width: 100%; height: auto; }
-.md-body iframe.md-embed { display: block; max-width: 100%; border: 0; margin: 0 0 1em; }
+.md-body .md-embed-wrap { display: block; position: relative; margin: 0 0 1em; }
+.md-body iframe.md-embed { display: block; max-width: 100%; border: 0; }
+.md-body iframe.md-embed:not([src]) { background: var(--gutter-bg); outline: 1px dashed var(--border); }
+.md-body .md-embed-play {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  font: inherit; padding: 6px 14px; border-radius: 6px; cursor: pointer;
+  border: 1px solid var(--border); background: var(--editor-bg); color: var(--text);
+}
+.md-body .md-embed-play:hover { border-color: var(--muted); }
 .md-body .md-html { margin: 0 0 1em; }
 .md-body code { background: var(--panel-2); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; font-size: 0.88em; }
 .md-body pre { background: var(--panel-2); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; overflow: auto; }
