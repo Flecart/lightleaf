@@ -424,8 +424,21 @@ test('embeds project HTML figures in a sandbox', async ({ page }) => {
   await expect(body).not.toContainText('<div');
   const frame = body.locator('iframe.md-embed');
   await expect(frame).toHaveAttribute('sandbox', 'allow-scripts');
+  // keep: the figure does not run until play is pressed, then keeps running across recompiles.
+  await expect(frame).not.toHaveAttribute('src', /./);
+  await page.waitForTimeout(300);
+  expect(fromFrame).toEqual([]);
+  await body.getByRole('button', { name: '▶ Run' }).click();
+  await expect(body.getByRole('button', { name: '▶ Run' })).toHaveCount(0);
   await expect(page.frameLocator('.md-body iframe.md-embed').locator('#out')).toHaveText(/^ran (401|blocked) (denied)?$/);
   expect(fromFrame).toEqual(['']);
+  await page.locator('.cm-content').click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.insertText('\n\nMore text.\n');
+  await recompile(page);
+  await expect(body).toContainText('More text.');
+  await expect(frame).toHaveAttribute('src', /embed/);
+  await expect(body.getByRole('button', { name: '▶ Run' })).toHaveCount(0);
 
   const src = (await frame.getAttribute('src'))!;
   expect((await page.request.get(src.replace(/embed\/[0-9a-f]+\//, 'embed/' + '0'.repeat(64) + '/'))).status()).toBe(404);

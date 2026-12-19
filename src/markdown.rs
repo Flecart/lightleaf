@@ -1311,9 +1311,13 @@ impl<'a> Writer<'a> {
                 if let Some(title) = t.attr("title").map(strip_marks) {
                     attrs.push_str(&format!(" title=\"{}\"", escape_html(&title)));
                 }
+                // keep: no src until the viewer presses play, so animations do not start by themselves.
+                // keep: only the renderer emits data-src / data-embed-play (page attributes are never copied).
                 format!(
-                    "<iframe class=\"md-embed\" src=\"{}\" sandbox=\"allow-scripts\" loading=\"lazy\" referrerpolicy=\"no-referrer\"{attrs}></iframe>",
-                    escape_html(&(self.urls.embed)(&path))
+                    "<span class=\"md-embed-wrap\"><iframe class=\"md-embed\" data-src=\"{}\" sandbox=\"allow-scripts\" referrerpolicy=\"no-referrer\"{attrs}></iframe>\
+                     <button type=\"button\" class=\"md-embed-play\" data-embed-play title=\"Run {}\">▶ Run</button></span>",
+                    escape_html(&(self.urls.embed)(&path)),
+                    escape_html(&path)
                 )
             }
             Target::External(u) => {
@@ -2007,7 +2011,7 @@ mod tests {
 
     #[test]
     fn figure_html_and_iframes_pass_through() {
-        let iframe = r#"<iframe class="md-embed" src="/e/t/blog/assets/html/fig/anim.html" sandbox="allow-scripts" loading="lazy" referrerpolicy="no-referrer" width="100%" height="480"></iframe>"#;
+        let iframe = r#"<iframe class="md-embed" data-src="/e/t/blog/assets/html/fig/anim.html" sandbox="allow-scripts" referrerpolicy="no-referrer" width="100%" height="480"></iframe><button type="button" class="md-embed-play" data-embed-play"#;
         for src in [
             format!("Intro.\n\n{FIGURE}\n\nAfter."),
             format!("Intro.\n\n\\AIadd[fig1]{{{FIGURE}}}\n- item\n\nAfter."),
@@ -2056,11 +2060,11 @@ mod tests {
         );
         let h = &s.pages[0].html;
         assert_eq!(
-            h.matches(r#"src="/e/t/blog/assets/a.html""#).count(),
+            h.matches(r#"data-src="/e/t/blog/assets/a.html""#).count(),
             2,
             "{h}"
         );
-        assert!(h.contains(r#"src="/e/t/top.html""#), "{h}");
+        assert!(h.contains(r#"data-src="/e/t/top.html""#), "{h}");
         assert!(s.issues.is_empty(), "{:?}", s.issues);
     }
 
@@ -2220,7 +2224,10 @@ mod tests {
         );
         let h = &s.pages[0].html;
         assert_eq!(h.matches("<iframe").count(), 1, "{h}");
-        assert!(h.contains(r#"sandbox="allow-scripts" loading"#), "{h}");
+        assert!(
+            h.contains(r#"sandbox="allow-scripts" referrerpolicy"#),
+            "{h}"
+        );
         for bad in [
             "onload",
             "srcdoc=",
