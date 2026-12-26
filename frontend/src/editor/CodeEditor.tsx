@@ -24,6 +24,7 @@ import { DocBinding } from './socket';
 import { languageFor, RefSource } from './lang';
 import { aiMarkup } from './aiMarkupExt';
 import { commentLines } from './commentLines';
+import { sections } from './sections';
 import { formatKeymap } from './formatting';
 import { latexSuite } from './latexSuite/extension';
 import { mathBrackets } from './mathBrackets';
@@ -123,6 +124,7 @@ export function CodeEditor(props: Props) {
         ]),
         ...languageFor(b.path, propsRef.current.refs),
         commentLines(b.path),
+        sections(b.path),
         markup.current.of(aiMarkup(b.path, propsRef.current.markupRules ?? DEFAULT_RULES)),
         propsRef.current.figures ? dropFigures(b.path, b.text, propsRef.current.figures) : [],
         yCollab(b.text, b.awareness, { undoManager: undo }),

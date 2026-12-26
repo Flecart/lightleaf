@@ -24,6 +24,9 @@ memory, and a small VPS or a Raspberry Pi is enough to run it.
   is uploaded to the project's `figures/` folder (or next to the file) and included where you dropped it: a full
   `figure` with caption and label on an empty line, a bare `\includegraphics`/`#image` inside text. Dragging an
   image from the file tree inserts a reference without uploading.
+- **Sections** — every heading (`\section{…}` and friends in LaTeX, `#` in Markdown, `=` in Typst) folds from
+  the gutter, and hovering it shows **Fold**, **Copy** and **Cut** buttons that act on the whole section, heading
+  and subsections included, so a section can be collapsed or moved in one go.
 - **Real-time collaboration** — conflict-free editing with [Yjs](https://yjs.dev) CRDTs (server side: [`yrs`](https://github.com/y-crdt/y-crdt)), live cursors and selections, presence avatars, project chat.
 - **LaTeX** — [folio](https://github.com/flecart/folio), a LaTeX compiler written in Rust and the default for new
   projects. It writes SyncTeX for PDF ↔ source jumps (see SyncTeX below), also for documents it hands
