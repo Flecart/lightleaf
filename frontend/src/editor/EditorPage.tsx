@@ -722,8 +722,8 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
                     <span class="crumb">{openPath ?? 'No file open'}</span>
                     {!canWrite && <span class="badge">read only</span>}
                     {binding && (
-                      <button class={`btn small blame-toggle ${blameOn ? 'active' : ''}`} aria-pressed={blameOn} title="Show who last changed each line" onClick={() => { blameHost.toggle(); setBlameOn(blameHost.on); }}>
-                        <Icon name="users" size={13} /> Authors
+                      <button aria-label="Authors" class={`btn small blame-toggle ${blameOn ? 'active' : ''}`} aria-pressed={blameOn} title="Show who last changed each line" onClick={() => { blameHost.toggle(); setBlameOn(blameHost.on); }}>
+                        <Icon name="users" size={13} /> <span class="head-label">Authors</span>
                       </button>
                     )}
                     {canWrite && binding && <ToolbarToggle path={openPath} />}

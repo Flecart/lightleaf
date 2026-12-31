@@ -16,12 +16,12 @@ export function IntelButtons({ intel }: { intel: Intel }) {
   return (
     <>
       <div class="spacer" />
-      <button class={`btn small ${intel.dock === 'problems' ? 'active' : ''}`} title="Problems found in the sources (no compile needed)" onClick={() => toggle('problems')}>
-        <Icon name="checks" size={14} /> <span class="intel-label">Problems</span>
+      <button class={`btn small ${intel.dock === 'problems' ? 'active' : ''}`} aria-label={serious ? `Problems ${serious}` : 'Problems'} title="Problems found in the sources (no compile needed)" onClick={() => toggle('problems')}>
+        <Icon name="checks" size={14} /> <span class="head-label">Problems</span>
         {serious > 0 && <span class={`count ${errors ? 'error' : 'warn'}`}>{serious}</span>}
       </button>
-      <button class={`btn small ${intel.dock === 'bibliography' ? 'active' : ''}`} title="Browse, add and cite bibliography entries" onClick={() => toggle('bibliography')}>
-        <Icon name="book" size={14} /> <span class="intel-label">Bibliography</span>
+      <button class={`btn small ${intel.dock === 'bibliography' ? 'active' : ''}`} aria-label="Bibliography" title="Browse, add and cite bibliography entries" onClick={() => toggle('bibliography')}>
+        <Icon name="book" size={14} /> <span class="head-label">Bibliography</span>
       </button>
     </>
   );
