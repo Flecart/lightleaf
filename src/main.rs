@@ -1,5 +1,6 @@
 //! Lightleaf — a lightweight, self-hosted collaborative LaTeX & Typst editor.
 
+mod arxiv;
 mod assets;
 mod auth;
 mod bibtex;
@@ -23,6 +24,7 @@ mod reviewer;
 mod secrets;
 mod security;
 mod state;
+mod texcomments;
 mod util;
 
 use axum::{
@@ -172,6 +174,10 @@ async fn main() -> anyhow::Result<()> {
         .route("/projects/{id}/output/{name}", get(compile::output))
         .route("/projects/{id}/outputs", get(outputs::list))
         .route("/projects/{id}/outputs/file", get(outputs::download))
+        .route(
+            "/projects/{id}/arxiv",
+            get(arxiv::download).post(arxiv::export),
+        )
         .route("/projects/{id}/markdown", get(markdown::page))
         .route("/projects/{id}/embed/{token}/{*path}", get(files::embed))
         .route("/projects/{id}/synctex/pdf", get(compile::synctex_from_pdf))
