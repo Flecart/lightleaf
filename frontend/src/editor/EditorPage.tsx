@@ -24,6 +24,7 @@ import { ReviewEntry } from '../review/ReviewEntry';
 import { CommentsButton, CommentsPanel } from '../comments/CommentsPanel';
 import { CommentStore } from '../comments/store';
 import { NotificationBell } from '../notifications/Bell';
+import { CommandCenter, CommandMenu, SearchButton } from '../commands/CommandCenter';
 import { outline, OutlineItem } from './lang';
 import { backward, forward, pdfWords, SourceFile } from './typstSync';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
@@ -657,6 +658,7 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
             ))}
             {uniqueOthers.length > 5 && <span class="avatar more">+{uniqueOthers.length - 5}</span>}
           </div>
+          <SearchButton />
           <button class="tb-btn" onClick={() => setModal('share')}><Icon name="users" /> <span class="hide-sm">Share</span></button>
           <button class={`tb-btn ${panel === 'history' ? 'active' : ''}`} onClick={() => (panel === 'history' ? setPanel(null) : openHistory(null))}><Icon name="history" /> <span class="hide-sm">History</span></button>
           <button class="tb-btn" onClick={() => setModal('git')}><Icon name="git" /> <span class="hide-sm">Git</span></button>
@@ -673,6 +675,19 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
       </header>
 
       <div class="ed-body">
+        <CommandCenter
+          {...{ project, entries, openPath, canWrite, isMd, pdfUrl, result, actions, openFile, compile, syncToPdf, layout, setLayout }}
+          {...{ autoCompile, setAutoCompile, editorDark, setEditorDark, fontSize, setFontSize }}
+          socket={socketRef}
+          editor={editorHandle}
+          syncToCode={syncFromPdfView}
+          historyOpen={panel === 'history'}
+          setHistory={(open) => setPanel(open ? 'history' : null)}
+          toggleChat={() => setChatOpen(!chatOpen)}
+          toggleLogs={() => setShowLogs(!showLogs)}
+          prompt={setPrompt}
+          openModal={setModal}
+        />
         <aside class="ed-side" style={{ width: `${sideW}px` }}>
           <FileTree projectId={pid} entries={entries} selected={openPath} mainFile={project.mainFile} canWrite={canWrite} presence={presenceByPath} actions={actions} />
           {outlineItems.length > 0 && (
@@ -879,6 +894,7 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
                 })}><Icon name="edit" /> Rename project</button>
               )}
             </div>
+            <CommandMenu onPick={() => setModal(null)} />
             <h3>Settings</h3>
             <div class="settings-grid">
               <label>Compiler</label>
