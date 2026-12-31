@@ -16,6 +16,7 @@ mod error;
 mod files;
 mod git;
 mod history;
+mod intel;
 mod markdown;
 mod metrics;
 mod notifications;
@@ -221,6 +222,8 @@ async fn main() -> anyhow::Result<()> {
         .route("/projects/{id}/files", post(files::create))
         .route("/projects/{id}/rename", post(files::rename))
         .route("/projects/{id}/upload", post(files::upload))
+        .route("/projects/{id}/sources", post(intel::sources))
+        .route("/projects/{id}/edits", post(intel::edits))
         .route("/projects/{id}/download", get(files::download_zip))
         .route("/projects/{id}/compile", post(compile::compile))
         .route("/projects/{id}/compile/stop", post(compile_control::stop))

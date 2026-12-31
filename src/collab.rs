@@ -39,6 +39,8 @@ use yrs::{
     updates::{decoder::Decode, encoder::Encode},
 };
 
+pub mod edits;
+
 const MSG_JOIN: u8 = 0;
 const MSG_SYNC: u8 = 1;
 const MSG_UPDATE: u8 = 2;
