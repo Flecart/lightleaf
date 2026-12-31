@@ -145,6 +145,7 @@ async function copyText(text: string): Promise<boolean> {
   } catch {
     // keep: fall through to the legacy path (permission denied, document not focused, …).
   }
+  const focused = document.activeElement;
   const area = document.createElement('textarea');
   area.value = text;
   area.style.position = 'fixed';
@@ -156,6 +157,8 @@ async function copyText(text: string): Promise<boolean> {
     ok = document.execCommand('copy');
   } finally {
     area.remove();
+    // keep: selecting the textarea took the focus; without this, typing goes nowhere after a copy.
+    if (focused instanceof HTMLElement) focused.focus({ preventScroll: true });
   }
   return ok;
 }

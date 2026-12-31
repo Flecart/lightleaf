@@ -1,5 +1,5 @@
 import { expect, Page, test } from '@playwright/test';
-import { focusEditor, login, openNewProject } from './helpers';
+import { focusEditor, login, openNewProject, setEditorText } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await login(page);
@@ -120,4 +120,14 @@ test('a heading section folds, copies and cuts as a whole', async ({ page, conte
   await page.locator('.cm-line', { hasText: '\\section{One}' }).locator('.cm-section-fold').click();
   await expect(content).not.toContainText('inner');
   await expect(content).toContainText('two');
+});
+
+test('copying a section over plain HTTP leaves the keyboard in the editor', async ({ page }) => {
+  // keep: browsers offer the clipboard API only on HTTPS and localhost.
+  await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
+  await openNewProject(page, 'latex');
+  await setEditorText(page, '\\section{Alpha}\nalpha body\n');
+  await page.locator('.cm-section-copy').first().click();
+  await page.keyboard.type('typed after copying');
+  await expect(page.locator('.cm-content')).toContainText('typed after copying');
 });
