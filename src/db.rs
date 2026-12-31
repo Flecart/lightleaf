@@ -79,6 +79,50 @@ CREATE TABLE IF NOT EXISTS word_goals (
     scope      TEXT NOT NULL,
     updated_at INTEGER NOT NULL
 );
+-- Comment threads on file ranges (comments.rs). The columns from `start` on are the anchor, see
+-- comment_anchors.rs; `original` is the text that was selected when the comment was made.
+CREATE TABLE IF NOT EXISTS comment_threads (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id  TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    path        TEXT NOT NULL,
+    created_by  INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at  INTEGER NOT NULL,
+    resolved_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    resolved_at INTEGER,
+    original    TEXT NOT NULL,
+    detached    INTEGER NOT NULL DEFAULT 0,
+    start       INTEGER NOT NULL,
+    line        INTEGER NOT NULL,
+    quote       TEXT NOT NULL,
+    prefix      TEXT NOT NULL,
+    suffix      TEXT NOT NULL,
+    rival       INTEGER,
+    doc_hash    TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS comment_messages (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    thread_id  INTEGER NOT NULL REFERENCES comment_threads(id) ON DELETE CASCADE,
+    user_id    INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    body       TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    edited_at  INTEGER
+);
+-- In-app notifications (notifications.rs): `kind` is mention, reply or added.
+CREATE TABLE IF NOT EXISTS notifications (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    actor_id   INTEGER REFERENCES users(id) ON DELETE CASCADE,
+    kind       TEXT NOT NULL,
+    thread_id  INTEGER REFERENCES comment_threads(id) ON DELETE CASCADE,
+    message_id INTEGER REFERENCES comment_messages(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL,
+    read_at    INTEGER
+);
+CREATE INDEX IF NOT EXISTS comment_threads_project ON comment_threads(project_id, path);
+CREATE INDEX IF NOT EXISTS comment_messages_thread ON comment_messages(thread_id, id);
+CREATE INDEX IF NOT EXISTS notifications_user ON notifications(user_id, id);
+CREATE INDEX IF NOT EXISTS notifications_message ON notifications(message_id);
 CREATE INDEX IF NOT EXISTS chat_project ON chat(project_id, id);
 CREATE INDEX IF NOT EXISTS members_user ON members(user_id);
 CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);

@@ -16,6 +16,7 @@ mod files;
 mod git;
 mod markdown;
 mod metrics;
+mod notifications;
 mod outputs;
 mod overleaf;
 mod prefs;
@@ -162,6 +163,8 @@ async fn main() -> anyhow::Result<()> {
             delete(projects::remove_member),
         )
         .route("/projects/{id}/chat", get(projects::chat_history))
+        .route("/me/notifications", get(notifications::list))
+        .route("/me/notifications/read", post(notifications::mark_read))
         .route("/projects/{id}/tree", get(files::tree))
         .route(
             "/projects/{id}/file",

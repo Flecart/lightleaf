@@ -509,6 +509,7 @@ pub async fn add_member(
             if owner == uid {
                 return Ok(Some(-1));
             }
+            crate::notifications::member_added(c, &pid, uid, user.id)?;
             c.execute(
                 "INSERT INTO members (project_id, user_id, role) VALUES (?1, ?2, ?3)
                  ON CONFLICT(project_id, user_id) DO UPDATE SET role = excluded.role",
@@ -522,7 +523,10 @@ pub async fn add_member(
             "no user with that email — they need an account first",
         )),
         Some(-1) => Err(AppError::bad("that user owns the project")),
-        Some(uid) => Ok(Json(json!({ "ok": true, "userId": uid }))),
+        Some(uid) => {
+            crate::notifications::member_changed(&state, &id, uid);
+            Ok(Json(json!({ "ok": true, "userId": uid })))
+        }
     }
 }
 

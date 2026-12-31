@@ -239,6 +239,21 @@ impl Hub {
         s
     }
 
+    /// Sends `v` to every open tab of the given users, whatever project it shows.
+    pub fn send_to_users(&self, users: &[i64], v: &serde_json::Value) {
+        let msg = json_msg(v.clone());
+        for room in self.all() {
+            let inner = room.inner.lock().unwrap();
+            for c in inner
+                .clients
+                .values()
+                .filter(|c| users.contains(&c.user.id))
+            {
+                c.tx.send(msg.clone());
+            }
+        }
+    }
+
     fn all(&self) -> Vec<Arc<Room>> {
         self.rooms.lock().unwrap().values().cloned().collect()
     }
