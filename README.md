@@ -49,6 +49,17 @@ memory, and a small VPS or a Raspberry Pi is enough to run it.
   Pandoc `[@key]` and `\cite{…}` are not handled. Unknown keys and a missing bibliography show as warnings. Zips and
   git repositories with Markdown but no LaTeX or Typst sources import as Markdown projects.
 - **Error log** — parsed errors, warnings and bad boxes, clickable to jump to the line; inline diagnostics in the editor.
+- **PDF viewer** — selectable text; find (**Ctrl+F** with the PDF focused) that sees through line breaks, hyphenation,
+  ligatures and accents; clickable links with back/forward (**Alt+←/→**) and a preview of the citation, figure or
+  equation on hover; contents and thumbnails; fit width/page, Ctrl+wheel and pinch zoom, rotation, two-page and book
+  spreads. Zoom and position are remembered per project, and a recompile neither moves nor blanks the page. Dark
+  (photos keep their colours) and sepia pages, independent of the app theme. Only pages near the view are drawn, so
+  long theses stay smooth.
+- **Present, detach, compare** — full-screen slides for beamer with overlay steps, laser pointer, timer and black
+  screen (**P** with the PDF focused, **?** for the keys); the PDF in a separate window for a second monitor, updated on
+  every compile, with double-click back to the source in the editor tab; *Compare with previous compile* shows the
+  pages that changed, side by side or overlaid, for the last few compiles of the tab. *Follow the cursor* (⋮ menu)
+  scrolls the PDF to the cursor's text after each compile.
 - **SyncTeX** — jump between source and PDF both ways: the arrows on the divider between editor and PDF (→ shows the
   cursor's position in the PDF, ← goes to the code for the part of the PDF in view), **Ctrl+Alt+J** (⌘⌥J on macOS)
   from the cursor, or a double-click on the PDF. Typst projects get the same jumps by matching the PDF text against
@@ -264,6 +275,7 @@ src/
   overleaf.rs   Overleaf zip import/export, main-file & engine detection
 reviewer/       lightleaf-reviewer: separate AI review service (own crate, image and README)
 frontend/src/
+  pdf/          PDF viewer parts: page layout, search, links, presentation, compare, detached window
   editor/       EditorPage, CodeEditor, PdfViewer, MarkdownPreview, FileTree, Panels, socket (Yjs client), lang
   review/       AI review dialog (lazy-loaded, isolated by an error boundary)
   pages/        dashboard, auth, settings, admin
