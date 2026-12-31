@@ -364,7 +364,7 @@ pub async fn receive_pack(
         .into_response()
 }
 
-fn valid_sha(s: &str) -> AppResult<()> {
+pub(crate) fn valid_sha(s: &str) -> AppResult<()> {
     if (4..=40).contains(&s.len()) && s.chars().all(|c| c.is_ascii_hexdigit()) {
         Ok(())
     } else {

@@ -123,6 +123,17 @@ CREATE INDEX IF NOT EXISTS comment_threads_project ON comment_threads(project_id
 CREATE INDEX IF NOT EXISTS comment_messages_thread ON comment_messages(thread_id, id);
 CREATE INDEX IF NOT EXISTS notifications_user ON notifications(user_id, id);
 CREATE INDEX IF NOT EXISTS notifications_message ON notifications(message_id);
+-- Labels on versions (history/log.rs). Before they existed a "label" was only the message of the
+-- commit made by Save, so labels can now also be given to past versions and removed.
+CREATE TABLE IF NOT EXISTS version_labels (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    sha        TEXT NOT NULL,
+    name       TEXT NOT NULL,
+    user_id    INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at INTEGER NOT NULL,
+    UNIQUE (project_id, sha, name)
+);
 CREATE INDEX IF NOT EXISTS chat_project ON chat(project_id, id);
 CREATE INDEX IF NOT EXISTS members_user ON members(user_id);
 CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);

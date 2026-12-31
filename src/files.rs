@@ -156,7 +156,7 @@ pub async fn read(
 /// Content type and CSP for serving a user-uploaded file from our origin. Uploaded files are
 /// untrusted, so markup that a browser would execute (HTML, XML, JavaScript) is served as plain
 /// text, and everything except PDFs (which need the browser's PDF viewer) is sandboxed.
-fn served_type(rel: &str) -> (String, Option<&'static str>) {
+pub(crate) fn served_type(rel: &str) -> (String, Option<&'static str>) {
     let mime = mime_guess::from_path(rel).first_or_octet_stream();
     let sandbox =
         Some("sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'");

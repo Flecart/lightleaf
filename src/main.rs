@@ -15,6 +15,7 @@ mod db;
 mod error;
 mod files;
 mod git;
+mod history;
 mod markdown;
 mod metrics;
 mod notifications;
@@ -222,6 +223,7 @@ async fn main() -> anyhow::Result<()> {
             "/projects/{id}/history/{sha}/restore",
             post(git::restore_file),
         )
+        .merge(history::routes())
         .route(
             "/projects/{id}/remote",
             get(remote::get_remote).post(remote::set_remote),
