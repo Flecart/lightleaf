@@ -83,7 +83,7 @@ test.describe('in a project', () => {
     await page.getByRole('button', { name: 'Whole words' }).click();
     await expect(summary(page)).toHaveText('3 results in 3 files');
 
-    await page.getByRole('button', { name: 'Files', exact: true }).click();
+    await page.getByRole('complementary', { name: 'Search in project' }).getByRole('button', { name: 'Files', exact: true }).click();
     await page.getByLabel('Files to include').fill('*.tex');
     await expect(summary(page)).toHaveText('2 results in 2 files');
     await page.getByLabel('Files to exclude').fill('method.*');
