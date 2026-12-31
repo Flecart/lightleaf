@@ -135,6 +135,8 @@ test('deleted text detaches the comment; undo and re-attaching bring it back', a
   const id = await setup(page);
   await select(page, 2, 10, 9);
   await comment(page, 'keep me');
+  // keep: edits less than 500 ms apart are undone together, and the first text was just typed.
+  await page.waitForTimeout(600);
   await replaceLine(page, page.locator('.cm-line', { hasText: 'brown fox' }), 'Nothing.');
   await expect(marks(page)).toHaveCount(0);
   await expect(cards(page)).toContainText('Text deleted');

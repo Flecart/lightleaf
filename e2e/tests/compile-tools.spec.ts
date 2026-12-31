@@ -124,6 +124,8 @@ test('Stop ends a runaway compile and frees the project', async ({ page }) => {
 });
 
 test('stopping reaches shared compiles, not those of others', async ({ page, playwright, baseURL }) => {
+  // keep: a compile the page queued itself would start once the first one stops, and be counted too.
+  await page.addInitScript(() => localStorage.setItem('ll-autocompile', 'false'));
   const { id, first } = await openPaper(page, ENDLESS);
   await expect.poll(() => running(page)).toBe(1);
   await page.request.post(`/api/projects/${id}/members`, { data: { email: ADMIN.email, role: 'viewer' } });

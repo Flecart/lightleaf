@@ -195,6 +195,8 @@ test('jumps to definitions and back, and lists references', async ({ page }) => 
   await expect(crumb).toHaveText('main.tex');
 
   await expect(line(page, 'See Section')).toBeVisible();
+  // keep: going back places the cursor after the file is shown, over a position set too early.
+  await expect.poll(() => cursorLine(page)).toBe(7);
   await cursorAfter(page, 'ref{sec:me');
   await page.keyboard.press('Shift+F12');
   const dock = page.locator('.intel-dock');
