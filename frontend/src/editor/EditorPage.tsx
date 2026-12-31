@@ -18,6 +18,9 @@ import { lazy } from './lazy';
 import { OutputFilesDialog } from './OutputFiles';
 import { StatusBar } from './StatusBar';
 import { ReviewEntry } from '../review/ReviewEntry';
+import { CommentsButton, CommentsPanel } from '../comments/CommentsPanel';
+import { CommentStore } from '../comments/store';
+import { NotificationBell } from '../notifications/Bell';
 import { outline, OutlineItem } from './lang';
 import { backward, forward, pdfWords, SourceFile } from './typstSync';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
@@ -76,6 +79,7 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
   const [highlight, setHighlight] = useState<PdfHighlight | null>(null);
   const [panel, setPanel] = useState<null | 'history'>(null);
   const [chatOpen, setChatOpen] = useState(false);
+  const [comments, setComments] = useState<CommentStore | null>(null);
   const [modal, setModal] = useState<null | 'git' | 'share' | 'menu' | 'wordcount' | 'arxiv' | 'outputs'>(null);
   const [prompt, setPrompt] = useState<PromptState | null>(null);
   const [outlineItems, setOutline] = useState<OutlineItem[]>([]);
@@ -255,6 +259,9 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
     const sock = new ProjectSocket(pid);
     sock.user = { name: props.user.name, color: COLORS[props.user.id % COLORS.length]! };
     socketRef.current = sock;
+    const commentStore = new CommentStore(pid, sock);
+    commentStore.openFile = openFile;
+    setComments(commentStore);
     const off = sock.on((m) => {
       switch (m.type) {
         case 'connection':
@@ -303,6 +310,7 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
       const last = localStorage.getItem(`ll-open-${pid}`);
       const first = last && entriesRef.current.some((e) => e.path === last) ? last : p.mainFile;
       openFile(entriesRef.current.some((e) => e.path === first) ? first : null);
+      commentStore.start();
       // Show the last successful PDF immediately, then compile fresh.
       if (p.compiler !== 'markdown') {
         fetch(`/api/projects/${pid}/output/output.pdf`, { method: 'HEAD' }).then((r) => {
@@ -320,6 +328,7 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
     window.addEventListener('keydown', keys);
     return () => {
       off();
+      commentStore.destroy();
       sock.destroy();
       window.removeEventListener('keydown', keys);
       clearTimeout(autoTimer.current);
@@ -642,6 +651,8 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
           <button class="tb-btn" onClick={() => setModal('git')}><Icon name="git" /> <span class="hide-sm">Git</span></button>
           {props.reviewer && canWrite && !isMd && <ReviewEntry projectId={pid} onFinished={compile} onOpenFile={openFile} />}
           <button class={`tb-btn ${chatOpen ? 'active' : ''}`} onClick={() => setChatOpen(!chatOpen)}><Icon name="chat" /> <span class="hide-sm">Chat</span></button>
+          {comments && <CommentsButton store={comments} onOpen={() => setChatOpen(false)} />}
+          <NotificationBell />
           <div class="segmented dark">
             <button class={layout === 'editor' ? 'active' : ''} title="Editor only" onClick={() => setLayout('editor')}><Icon name="edit" /></button>
             <button class={layout === 'split' ? 'active' : ''} title={`Editor & ${previewName}`} onClick={() => setLayout('split')}><Icon name="layout" /></button>
@@ -700,6 +711,7 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
                       onSyncToPdf={syncToPdf}
                       onCursor={setCursorLine}
                       figures={figures}
+                      comments={comments}
                       handle={editorHandle}
                     />
                   ) : binding ? (
@@ -809,6 +821,7 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
             </div>
           )}
         </div>
+        {comments && !chatOpen && <CommentsPanel store={comments} project={project} user={props.user} openPath={openPath} />}
         {chatOpen && socketRef.current && (
           <aside class="ed-chat">
             <ChatPanel projectId={pid} socket={socketRef.current} user={props.user} onClose={() => setChatOpen(false)} />

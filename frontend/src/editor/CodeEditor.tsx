@@ -33,6 +33,8 @@ import { CompiledConfig } from './latexSuite/config';
 import { DEFAULT_RULES, MarkRule } from './markupRules';
 import { editorStatus } from './statusExt';
 import { Issue } from '../api';
+import { comments } from '../comments/extension';
+import type { CommentStore } from '../comments/store';
 
 export interface EditorHandle {
   view: EditorView | null;
@@ -57,6 +59,8 @@ interface Props {
   onCursor?: (line: number) => void;
   /** Uploads images dropped or pasted into the editor (absent: they are not handled). */
   figures?: FigureHost;
+  /** Comment threads of the project. */
+  comments?: CommentStore | null;
   handle: { current: EditorHandle | null };
 }
 
@@ -129,6 +133,7 @@ export function CodeEditor(props: Props) {
         sections(b.path),
         markup.current.of(aiMarkup(b.path, propsRef.current.markupRules ?? DEFAULT_RULES)),
         propsRef.current.figures ? dropFigures(b.path, b.text, propsRef.current.figures) : [],
+        propsRef.current.comments ? comments(propsRef.current.comments, b) : [],
         yCollab(b.text, b.awareness, { undoManager: undo }),
         theme.current.of(themeExt(propsRef.current.dark)),
         font.current.of(fontTheme(propsRef.current.fontSize)),
