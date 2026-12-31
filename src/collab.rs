@@ -427,6 +427,17 @@ impl Room {
         Replaced::Done
     }
 
+    /// Name and email of the users who edited since the last commit.
+    pub fn pending_editors(&self) -> Vec<(String, String)> {
+        self.inner
+            .lock()
+            .unwrap()
+            .editors
+            .values()
+            .cloned()
+            .collect()
+    }
+
     /// Drops in-memory docs at or below `path` (after rename/delete). Caller flushes first.
     pub fn forget(&self, path: &str) {
         let prefix = format!("{path}/");

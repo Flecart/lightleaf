@@ -41,6 +41,9 @@ pub(crate) fn git_cmd(dir: &FsPath) -> Command {
         .arg("protocol.file.allow=never")
         .arg("-c")
         .arg("core.hooksPath=/dev/null")
+        // keep: Refs that only protect objects from gc (history/seen.rs) are nobody else's business.
+        .arg("-c")
+        .arg("transfer.hideRefs=refs/lightleaf")
         .kill_on_drop(true);
     c
 }

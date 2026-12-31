@@ -17,6 +17,7 @@ mod log;
 mod markup;
 mod pdf;
 mod restore;
+mod seen;
 
 use crate::{
     auth::User,
@@ -60,6 +61,8 @@ pub fn routes() -> Router<SharedState> {
         .route("/projects/{id}/versions/revert", post(restore::revert))
         .route("/projects/{id}/versions/pdf", post(pdf::create))
         .route("/projects/{id}/versions/pdf/{key}", get(pdf::output))
+        .route("/projects/{id}/versions/since", get(seen::since))
+        .route("/projects/{id}/versions/seen", post(seen::mark))
 }
 
 /// Output of a git command, cut at a limit.

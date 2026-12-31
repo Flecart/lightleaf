@@ -134,6 +134,15 @@ CREATE TABLE IF NOT EXISTS version_labels (
     created_at INTEGER NOT NULL,
     UNIQUE (project_id, sha, name)
 );
+-- The state of a project each user saw last (history/seen.rs): a git tree and the newest commit.
+CREATE TABLE IF NOT EXISTS history_seen (
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    tree       TEXT NOT NULL,
+    head       TEXT,
+    seen_at    INTEGER NOT NULL,
+    PRIMARY KEY (project_id, user_id)
+);
 CREATE INDEX IF NOT EXISTS chat_project ON chat(project_id, id);
 CREATE INDEX IF NOT EXISTS members_user ON members(user_id);
 CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
