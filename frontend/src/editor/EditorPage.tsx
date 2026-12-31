@@ -691,6 +691,10 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
           toggleLogs={() => setShowLogs(!showLogs)}
           prompt={setPrompt}
           openModal={setModal}
+          stopCompile={stopCompile}
+          intel={intel}
+          comments={comments}
+          toggleAuthors={() => { blameHost.toggle(); setBlameOn(blameHost.on); }}
         />
         <aside class="ed-side" style={{ width: `${sideW}px` }}>
           <FileTree projectId={pid} entries={entries} selected={openPath} mainFile={project.mainFile} canWrite={canWrite} presence={presenceByPath} actions={actions} />

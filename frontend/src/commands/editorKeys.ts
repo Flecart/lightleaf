@@ -53,6 +53,8 @@ const BY_KEY: Record<string, string> = {
   'Mod-b': 'Bold',
   'Mod-i': 'Italic',
   'Mod-u': 'Underline',
+  'Alt-ArrowLeft': 'Back to where you came from',
+  'Ctrl--': 'Back to where you came from',
 };
 
 const platformKey = (b: KeyBinding) => (isMac ? b.mac : /Win/.test(navigator.platform) ? b.win : b.linux) ?? b.key;

@@ -4,6 +4,8 @@ import type { CompileResult, Entry, Project } from '../api';
 import type { EditorHandle } from '../editor/CodeEditor';
 import type { TreeActions } from '../editor/FileTree';
 import type { ProjectSocket } from '../editor/socket';
+import type { CommentStore } from '../comments/store';
+import type { Intel } from '../intel/store';
 
 export interface EditorContext {
   project: Project;
@@ -27,7 +29,11 @@ export interface EditorContext {
   toggleChat: () => void;
   toggleLogs: () => void;
   prompt: (p: { title: string; value: string; action: string; onSubmit: (v: string) => Promise<void> }) => void;
-  openModal: (m: 'git' | 'share' | 'menu') => void;
+  openModal: (m: 'git' | 'share' | 'menu' | 'wordcount' | 'arxiv' | 'outputs' | 'template') => void;
+  stopCompile: (all: boolean) => void;
+  intel: Intel;
+  comments: CommentStore | null;
+  toggleAuthors: () => void;
   autoCompile: boolean;
   setAutoCompile: (on: boolean) => void;
   editorDark: boolean;
