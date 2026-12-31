@@ -139,7 +139,17 @@ memory, and a small VPS or a Raspberry Pi is enough to run it.
   - **Authors** above the editor shows who last changed each line, and a banner tells you what others changed since you
     last looked.
 - **Overleaf-compatible zips** — upload a zip from Overleaf's *Download → Source* (or arXiv, or any project folder). The main document is found using Overleaf's rules, and the TeX engine is detected from `% !TEX program`, `latexmkrc` or packages such as `fontspec`. Exports use Overleaf's layout, so they upload straight back to Overleaf.
-- **Sharing** — invite collaborators as editors or viewers.
+- **Sharing** — invite collaborators as editors or viewers, or turn on a **share link** (one for viewing, one for
+  editing; off by default, resettable at any time). Whoever opens a link logs in, confirms, and becomes a member. The
+  owner can change roles, which takes effect in open editors at once, and **transfer ownership** to a member. The
+  share links and the stored git remote token do not carry over to the new owner.
+- **Organised dashboard** — coloured **tags**, pinned projects, an **archive** and a **trash**, with filters, sorting,
+  search and multi-select for bulk tagging, archiving, trashing and downloading (one zip, a folder per project). All of
+  this is your private view: other members see no change. Nothing is purged automatically; only **Delete forever** in
+  the trash (owner only, after a confirmation) deletes a project, and members who are not the owner **leave** instead.
+- **Templates** — **New Project → New from template** offers previews of an article, a two-column paper, a thesis,
+  slides, a poster, a problem set, a lab report, a CV, a letter, Typst papers and Markdown sites. Save any project **as a
+  template** (project menu or dashboard), for yourself or shared with everybody on the server.
 - **Comments** — select text and press **Ctrl+Alt+M** (or the *Comment* button that appears) to start a thread, with
   replies, editing, resolve/reopen and `@name` mentions with completion. Comments live in the database, never in the
   source. The panel lists the open file or all files, by open or resolved, and follows the cursor. A comment stays on
@@ -251,7 +261,7 @@ All configuration is done with environment variables:
 | `LIGHTLEAF_SESSION_IDLE_DAYS` | `14` | Sessions unused for this long are logged out |
 | `LIGHTLEAF_SOURCE_URL` | repository URL | "Source code" link shown in the UI (AGPL §13 — point it at your fork if you modify Lightleaf) |
 | `LIGHTLEAF_SITE_NAME` | `Lightleaf` | Name shown in the UI |
-| `LIGHTLEAF_SECRET_KEY` | `$LIGHTLEAF_DATA/secret.key` | 64 hex characters (`openssl rand -hex 32`) used to encrypt stored remote tokens. Without it, a key file is created on first start with mode 0600; setting it here keeps the key out of the data directory and its backups. Changing it makes stored tokens unreadable (owners must enter them again) |
+| `LIGHTLEAF_SECRET_KEY` | `$LIGHTLEAF_DATA/secret.key` | 64 hex characters (`openssl rand -hex 32`) used to encrypt stored remote tokens and share links. Without it, a key file is created on first start with mode 0600; setting it here keeps the key out of the data directory and its backups. Changing it makes stored tokens unreadable (owners must enter them again), and share links keep working but must be reset to be shown again |
 | `LIGHTLEAF_METRICS_TOKEN` | – | Allows scraping `/metrics` from other machines with `Authorization: Bearer <token>` (it is always reachable from the server itself) |
 | `LIGHTLEAF_LOG_FORMAT` | `text` | `json` writes one JSON object per log line |
 | `RUST_LOG` | `lightleaf=info` | Log level |
@@ -425,13 +435,16 @@ server.
 - Project search runs user-supplied regular expressions with a linear-time engine (no backtracking), and limits the compiled size of a pattern, the time (3 s), the bytes read, the length of a line and the number of matches per request, with one search at a time per user and four on the server.
 - Snippet and review markup settings are stored per account as opaque JSON (at most 256 KiB each). The browser parses the snippet file as data and never evaluates it, so a snippet file cannot run code, and there is no `unsafe-eval` in the CSP. Review markup rules are validated in the browser (macro names are letters only, colours are hex) before they reach the editor's patterns and styles.
 - Comments and notifications are only served to people who can open the project; leaving a project also hides its notifications. Comment text is plain text (at most 5000 characters), always shown escaped. A project holds at most 2000 threads of 500 messages, and each user's newest 200 notifications are kept.
+- Share links are off until the owner turns them on. A link carries a 256-bit random token in the URL fragment (`#/join/…`), which browsers never send to a server or in a `Referer`; the app sends it in request bodies, so it stays out of access logs. The database holds its SHA-256 hash and a copy encrypted under `LIGHTLEAF_SECRET_KEY` (or `secret.key`), so that the owner can copy the link again; a leaked database alone reveals no working link. Visitors must be logged in and confirm, become ordinary members with the link's role, and never lose a higher role they already have. Unknown, replaced and disabled links all get the same answer, and an account is blocked for up to 10 minutes after 20 invalid tokens. Resetting or disabling a link does not remove people who joined with it, and a removed member who still knows an active link can use it again, so the Share dialog offers to reset the links after a removal.
+- Removing a member or changing their role applies to their open connections immediately. Transferring ownership deletes the stored git remote token (it is the former owner's, and a new owner could point it at other repositories on the same host) and all share links; the former owner stays as an editor.
+- A template shared on the server can be read by every account. Sharing one is an explicit choice, and administrators can delete shared templates.
 - Repositories check out symlinks as plain files (`core.symlinks=false`), and git hooks are disabled.
 - History requests accept only hexadecimal revisions and cleaned project paths, which git gets as literal paths after `--`, so neither can be read as an option or a pattern. Viewers can read the history (including marked-up PDFs) but not restore, revert or label. Marked-up PDFs are built in a scratch copy below the build directory, with the same slots, limits, timeout and `LIGHTLEAF_COMPILE_WRAPPER` as other compiles (`latexdiff` runs in the wrapper too, without `--flatten`, which would follow `\input` outside the project).
 - External remotes are limited to `http(s)://`, and a token is only ever sent over `https://`. Remote tokens (e.g. an Overleaf git token) are never written into the project (where a compiled document could read them): they are stored in the database encrypted with ChaCha20-Poly1305 under `LIGHTLEAF_SECRET_KEY` (or `secret.key`), bound to their project, never returned by the API, and dropped when the remote's host changes. Git gets them through an environment-only credential helper that answers only for that host, with the server user's own credential helpers disabled, and git output is redacted before it is shown or logged. Only the owner can set a remote; editors can sync with it, using the owner's token for that one remote. A URL pasted with `user:token@` is split and the token moved to encrypted storage, including remotes saved by older versions.
 
 ## Roadmap ideas
 
-Track changes · rich-text mode · link sharing · invite links · OIDC/LDAP login · two-factor authentication · per-project compile images · Typst live preview (incremental) · word count · vim/emacs keybindings.
+Track changes · rich-text mode · OIDC/LDAP login · two-factor authentication · per-project compile images · Typst live preview (incremental).
 
 ## Contributing
 

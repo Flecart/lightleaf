@@ -105,6 +105,9 @@ src/markdown.rs  Markdown projects: pages → inert HTML with line markers, wiki
 src/bibtex.rs    small BibTeX reader for Markdown citations (`<d-cite>`)
 src/files.rs     file tree, upload (quota), sandboxed file serving
 src/projects.rs  projects, members, chat, zip import (quota), copy
+src/organize.rs  per-user tags, pins, archive, trash; bulk zip download
+src/share.rs     share links, joining, member roles, ownership transfer
+src/templates.rs built-in templates (files in src/templates/<id>/, first pages in _previews/) and saved ones
 src/search.rs    project-wide search and replace (edits go through `Room::splice`), headings for quick open
 src/git.rs       smart-HTTP git, snapshots, restoring the project
 src/history/     version history API: timeline + labels, tree-to-tree comparison, blame, single-change revert,
