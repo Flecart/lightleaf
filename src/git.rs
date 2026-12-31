@@ -516,7 +516,7 @@ pub async fn restore_file(
     match req.path.as_deref().filter(|p| !p.is_empty()) {
         Some(p) => {
             let rel = clean_rel_path(p)?;
-            git(&dir, &["checkout", &sha, "--", &rel])
+            git(&dir, &["--literal-pathspecs", "checkout", &sha, "--", &rel])
                 .await
                 .map_err(|e| AppError::bad(e.to_string()))?;
             commit_all(

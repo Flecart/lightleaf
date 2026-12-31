@@ -101,6 +101,14 @@ struct RoomInner {
     editors: HashMap<i64, (String, String)>,
 }
 
+/// Outcome of [`Room::replace_open`].
+pub enum Replaced {
+    Done,
+    /// The document no longer has the expected text; nothing was changed.
+    Changed,
+    NotOpen,
+}
+
 struct Client {
     tx: Outbox,
     user: User,
@@ -393,6 +401,30 @@ impl Room {
         }
         crate::comments::announce_changes(self);
         self.broadcast_json(json!({ "type": "tree" }));
+    }
+
+    /// Replaces the text of an open document in one step and sends the edit to everyone who has it
+    /// open. With `expected`, does nothing if the document no longer has that text. The caller
+    /// holds the project lock and flushes afterwards.
+    pub fn replace_open(&self, path: &str, expected: Option<&str>, new: &str) -> Replaced {
+        let mut inner = self.inner.lock().unwrap();
+        let Some(entry) = inner.docs.get_mut(path) else {
+            return Replaced::NotOpen;
+        };
+        if expected.is_some_and(|e| e != entry.content()) {
+            return Replaced::Changed;
+        }
+        if let Some(update) = entry.replace_content(new) {
+            entry.dirty = true;
+            let subs = entry.subscribers.clone();
+            let msg = frame(MSG_UPDATE, path, &update);
+            for id in subs {
+                if let Some(c) = inner.clients.get(&id) {
+                    c.tx.send(msg.clone());
+                }
+            }
+        }
+        Replaced::Done
     }
 
     /// Drops in-memory docs at or below `path` (after rename/delete). Caller flushes first.

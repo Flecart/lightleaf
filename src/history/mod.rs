@@ -14,6 +14,7 @@
 mod blame;
 mod diff;
 mod log;
+mod restore;
 
 use crate::{
     auth::User,
@@ -53,6 +54,8 @@ pub fn routes() -> Router<SharedState> {
             "/projects/{id}/versions/labels/{label}",
             delete(log::remove_label),
         )
+        .route("/projects/{id}/versions/restore", post(restore::file))
+        .route("/projects/{id}/versions/revert", post(restore::revert))
 }
 
 /// Output of a git command, cut at a limit.
