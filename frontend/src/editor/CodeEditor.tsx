@@ -19,7 +19,9 @@ import { Diagnostic, lintGutter, setDiagnostics } from '@codemirror/lint';
 import * as Y from 'yjs';
 import { yCollab, yUndoManagerKeymap } from 'y-codemirror.next';
 import { DocBinding } from './socket';
-import { languageFor, RefSource } from './lang';
+import { languageFor } from './lang';
+import { intelligence } from '../intel/extension';
+import type { Intel } from '../intel/store';
 import { aiMarkup } from './aiMarkupExt';
 import { commentLines } from './commentLines';
 import { sections } from './sections';
@@ -49,7 +51,8 @@ interface Props {
   readOnly: boolean;
   dark: boolean;
   fontSize: number;
-  refs: RefSource;
+  /** Project index: completion, hover cards, navigation and static checks. */
+  intel: Intel;
   /** Latex Suite snippets and shortcuts for LaTeX files (null while loading). */
   latexSuite: CompiledConfig | null;
   /** Review markup rules (null while loading: the defaults). */
@@ -123,7 +126,8 @@ export function CodeEditor(props: Props) {
           ...completionKeymap,
           indentWithTab,
         ]),
-        ...languageFor(b.path, propsRef.current.refs),
+        ...languageFor(b.path),
+        intelligence(b.path, propsRef.current.intel),
         commentLines(b.path),
         editorStatus,
         sections(b.path),

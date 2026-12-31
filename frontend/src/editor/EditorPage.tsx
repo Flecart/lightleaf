@@ -11,6 +11,7 @@ import { ToolbarToggle, WritingShell } from '../writing/WritingShell';
 import { useFontSize } from '../writing/store';
 import { PdfHighlight, PdfViewer, PdfViewHandle } from './PdfViewer';
 import { MarkdownPreview, MarkdownViewHandle } from './MarkdownPreview';
+import { Intel } from '../intel/store';
 
 const SYNC_KEY = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘⌥J' : 'Ctrl+Alt+J';
 import { FileTree, TreeActions } from './FileTree';
@@ -132,7 +133,6 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
   const compilingRef = useRef(false);
   const queued = useRef(false);
   const autoTimer = useRef<number | undefined>();
-  const bibCache = useRef<{ keys: string[]; at: number }>({ keys: [], at: 0 });
   const entriesRef = useRef<Entry[]>([]);
   entriesRef.current = entries;
   const openPathRef = useRef<string | null>(null);
@@ -146,6 +146,12 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
   mdPageRef.current = mdPage;
 
   const canWrite = project?.role === 'owner' || project?.role === 'editor';
+
+  const intel = useMemo(() => new Intel(pid), [pid]);
+  useEffect(() => () => intel.destroy(), [intel]);
+  useEffect(() => {
+    if (project && entries.length > 0) intel.setTree(entries, project.mainFile);
+  }, [intel, entries, project?.mainFile]);
 
   const loadProject = () =>
     get<Project>(`/api/projects/${pid}`).then((p) => {
@@ -354,30 +360,6 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
     };
   }, [pid]);
 
-  // ---- references for autocomplete ------------------------------------------------------------
-  const refs = useMemo(
-    () => ({
-      labels: () => {
-        const t = socketRef.current?.get(openPathRef.current ?? '')?.text.toString() ?? '';
-        return [...new Set([...t.matchAll(/\\label\{([^}]+)\}/g)].map((m) => m[1]!))];
-      },
-      citations: () => {
-        const c = bibCache.current;
-        if (Date.now() - c.at > 30000) {
-          c.at = Date.now();
-          const bibs = entriesRef.current.filter((e) => e.path.endsWith('.bib'));
-          Promise.all(bibs.map((b) => fetch(`/api/projects/${pid}/file?path=${encodeURIComponent(b.path)}`).then((r) => r.text()))).then(
-            (texts) => {
-              c.keys = [...new Set(texts.flatMap((t) => [...t.matchAll(/@\w+\s*\{\s*([^,\s]+)\s*,/g)].map((m) => m[1]!)))];
-            },
-          );
-        }
-        return c.keys;
-      },
-    }),
-    [pid],
-  );
-
   // ---- tree actions --------------------------------------------------------------------------
   const join = (dir: string, name: string) => (dir ? `${dir}/${name}` : name);
   const actions: TreeActions = {
@@ -487,6 +469,17 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
       openFile(target);
       setTimeout(() => socketRef.current?.get(target)?.whenSynced().then(() => setTimeout(() => editorHandle.current?.gotoLine(line), 50)), 0);
     } else editorHandle.current?.gotoLine(line);
+  };
+
+  intel.host = {
+    canWrite,
+    shared: presence.length > 1,
+    jump: (path, line) => {
+      if (layout === 'pdf') setLayout('split');
+      setPanel(null);
+      jumpTo(path, line);
+    },
+    view: () => editorHandle.current?.view ?? null,
   };
 
   // Typst writes no SyncTeX data; its output is matched against the sources by text instead.
@@ -745,7 +738,7 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
                       readOnly={!canWrite}
                       dark={editorDark}
                       fontSize={fontSize}
-                      refs={refs}
+                      intel={intel}
                       latexSuite={suite}
                       markupRules={markupRules}
                       issues={result?.issues ?? []}

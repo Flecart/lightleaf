@@ -80,6 +80,19 @@ function expandSpec(state: EditorState, from: number, to: number, replacement: s
   };
 }
 
+/**
+ * Inserts a template chosen from the completion list with the suite's own tabstops, so Tab means the
+ * same in it as in any snippet. False when Latex Suite is off for this editor.
+ */
+export function insertTemplate(view: EditorView, from: number, to: number, replacement: string): boolean {
+  const hooks = view.state.facet(hooksFacet);
+  if (!hooks) return false;
+  hooks.breakUndo();
+  view.dispatch(expandSpec(view.state, from, to, replacement));
+  hooks.breakUndo();
+  return true;
+}
+
 function enlargeAfter(view: EditorView, cfg: CompiledConfig) {
   if (!cfg.settings.autoEnlargeBrackets) return;
   const ctx = context(view.state);

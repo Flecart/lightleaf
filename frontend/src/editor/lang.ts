@@ -1,6 +1,5 @@
 import { StreamLanguage, StringStream } from '@codemirror/language';
 import { stex } from '@codemirror/legacy-modes/mode/stex';
-import { Completion, CompletionContext, CompletionResult, snippetCompletion } from '@codemirror/autocomplete';
 import { Extension } from '@codemirror/state';
 
 // ---------------------------------------------------------------------------------------------
@@ -168,59 +167,12 @@ const markdown = StreamLanguage.define<MarkdownState>({
   languageData: { commentTokens: { block: { open: '<!--', close: '-->' } } },
 });
 
-// ---------------------------------------------------------------------------------------------
-// LaTeX completions
-// ---------------------------------------------------------------------------------------------
-const COMMANDS = [
-  'section', 'subsection', 'subsubsection', 'paragraph', 'chapter', 'part', 'textbf', 'textit', 'emph', 'underline',
-  'texttt', 'textsc', 'cite', 'citep', 'citet', 'ref', 'eqref', 'autoref', 'cref', 'label', 'footnote', 'url', 'href',
-  'includegraphics', 'caption', 'centering', 'item', 'usepackage', 'documentclass', 'input', 'include', 'newcommand',
-  'renewcommand', 'title', 'author', 'date', 'maketitle', 'tableofcontents', 'bibliography', 'bibliographystyle',
-  'printbibliography', 'addbibresource', 'frac', 'sqrt', 'sum', 'int', 'prod', 'lim', 'infty', 'alpha', 'beta',
-  'gamma', 'delta', 'epsilon', 'lambda', 'mu', 'pi', 'sigma', 'theta', 'omega', 'mathbb', 'mathcal', 'mathbf',
-  'mathrm', 'left', 'right', 'quad', 'qquad', 'hline', 'toprule', 'midrule', 'bottomrule', 'newpage', 'clearpage',
-  'vspace', 'hspace', 'noindent', 'small', 'large', 'Large', 'textwidth', 'linewidth', 'today', 'appendix', 'cdot',
-  'ldots', 'leq', 'geq', 'neq', 'approx', 'times', 'partial', 'nabla', 'forall', 'exists', 'in', 'subset', 'cup', 'cap',
-];
-const ENVS = ['figure', 'table', 'equation', 'equation*', 'align', 'align*', 'itemize', 'enumerate', 'description', 'tabular', 'abstract', 'center', 'theorem', 'lemma', 'proof', 'verbatim', 'minipage', 'quote', 'gather', 'cases', 'matrix', 'pmatrix', 'bmatrix', 'frame', 'thebibliography', 'document'];
-
-const envSnippets: Completion[] = ENVS.map((e) =>
-  snippetCompletion(`\\begin{${e}}\n\t\${}\n\\end{${e}}`, { label: `\\begin{${e}}`, type: 'keyword', boost: 1 }),
-);
-const cmdCompletions: Completion[] = COMMANDS.map((c) => ({ label: `\\${c}`, type: 'function' }));
-
-export interface RefSource {
-  labels(): string[];
-  citations(): string[];
-}
-
-function latexCompletions(refs: RefSource) {
-  return (ctx: CompletionContext): CompletionResult | null => {
-    const arg = ctx.matchBefore(/\\(\w*(?:ref|cite\w*|cref|autoref))\{[^}]*$/);
-    if (arg) {
-      const isCite = /cite/.test(arg.text);
-      const start = arg.from + arg.text.lastIndexOf('{') + 1;
-      const pieceStart = Math.max(start, arg.from + arg.text.lastIndexOf(',') + 1);
-      const opts = (isCite ? refs.citations() : refs.labels()).map((l) => ({ label: l, type: isCite ? 'text' : 'constant' }));
-      return { from: pieceStart, options: opts, validFor: /^[^},]*$/ };
-    }
-    const env = ctx.matchBefore(/\\(begin|end)\{\w*$/);
-    if (env) {
-      const from = env.from + env.text.indexOf('{') + 1;
-      return { from, options: ENVS.map((e) => ({ label: e, type: 'keyword' })) };
-    }
-    const word = ctx.matchBefore(/\\[a-zA-Z]*/);
-    if (!word || (word.from === word.to && !ctx.explicit)) return null;
-    return { from: word.from, options: [...envSnippets, ...cmdCompletions], validFor: /^\\[a-zA-Z]*$/ };
-  };
-}
-
-export function languageFor(path: string, refs: RefSource): Extension[] {
+export function languageFor(path: string): Extension[] {
   const ext = path.split('.').pop()?.toLowerCase() ?? '';
   if (ext === 'typ') return [typst];
   if (ext === 'md' || ext === 'markdown') return [markdown];
   if (['tex', 'sty', 'cls', 'ltx', 'bib', 'bbx', 'cbx', 'dtx', 'tikz'].includes(ext)) {
-    return [latex, latex.data.of({ autocomplete: latexCompletions(refs) })];
+    return [latex];
   }
   return [];
 }
