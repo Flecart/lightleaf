@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 import { post, User } from '../api';
 import { Avatar, Icon } from '../ui';
+import { NotificationBell } from '../notifications/Bell';
 
 export function UserMenu(props: { user: User; onLogout: () => void; sourceUrl?: string }) {
   const [open, setOpen] = useState(false);
@@ -10,6 +11,8 @@ export function UserMenu(props: { user: User; onLogout: () => void; sourceUrl?: 
     location.hash = '#/login';
   };
   return (
+    <>
+    <NotificationBell />
     <div class="dropdown right">
       <button class="user-btn" onClick={() => setOpen(!open)}>
         <Avatar name={props.user.name} color="#138a36" />
@@ -40,5 +43,6 @@ export function UserMenu(props: { user: User; onLogout: () => void; sourceUrl?: 
         </div>
       )}
     </div>
+    </>
   );
 }
