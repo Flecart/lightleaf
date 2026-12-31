@@ -22,6 +22,7 @@ pub struct Metrics {
     pub compiles_errors: AtomicU64,
     pub compiles_failure: AtomicU64,
     pub compiles_timeout: AtomicU64,
+    pub compiles_stopped: AtomicU64,
     pub compiles_coalesced: AtomicU64,
     pub compiles_rejected: AtomicU64,
     pub compile_millis: AtomicU64,
@@ -151,6 +152,7 @@ pub async fn handler(
         ("errors", &m.compiles_errors),
         ("failure", &m.compiles_failure),
         ("timeout", &m.compiles_timeout),
+        ("stopped", &m.compiles_stopped),
     ] {
         let _ = writeln!(
             out,

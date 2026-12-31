@@ -6,6 +6,7 @@ mod bibtex;
 mod cli;
 mod collab;
 mod compile;
+mod compile_control;
 mod config;
 mod db;
 mod error;
@@ -166,6 +167,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/projects/{id}/upload", post(files::upload))
         .route("/projects/{id}/download", get(files::download_zip))
         .route("/projects/{id}/compile", post(compile::compile))
+        .route("/projects/{id}/compile/stop", post(compile_control::stop))
         .route("/projects/{id}/output/{name}", get(compile::output))
         .route("/projects/{id}/markdown", get(markdown::page))
         .route("/projects/{id}/embed/{token}/{*path}", get(files::embed))

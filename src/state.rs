@@ -23,11 +23,13 @@ pub struct AppState {
     next_db: AtomicUsize,
     pub hub: Hub,
     pub compile_slots: Semaphore,
+    /// Running and waiting compile requests, so they can be stopped.
+    pub compiles: crate::compile_control::Registry,
     /// Bounds concurrent Argon2 computations so a login flood cannot exhaust memory.
     pub hash_slots: Semaphore,
     pub limits: crate::security::Limits,
     pub metrics: crate::metrics::Metrics,
-    /// Last compile result per (project, compiler, main file), with the time it started.
+    /// Last compile result per (project, compiler, main file, options), with the time it started.
     recent_compiles: Mutex<HashMap<String, (std::time::Instant, serde_json::Value)>>,
     /// One async lock per project, serialising disk-level operations (flush, git, compile sync).
     locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
@@ -71,6 +73,7 @@ impl AppState {
         );
         AppState {
             compile_slots: Semaphore::new(cfg.max_concurrent_compiles),
+            compiles: crate::compile_control::Registry::default(),
             hash_slots: Semaphore::new(4),
             limits: crate::security::Limits::new(&cfg),
             metrics: crate::metrics::Metrics::default(),

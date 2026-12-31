@@ -7,6 +7,7 @@
 
 use crate::{
     auth::User,
+    compile_control::{Budget, GroupKill, Options},
     error::{AppError, AppResult},
     files::walk,
     state::{Role, SharedState},
@@ -29,9 +30,9 @@ use std::{
 };
 use tokio::process::Command;
 
-const MANIFEST: &str = ".lightleaf-sources";
+pub(crate) const MANIFEST: &str = ".lightleaf-sources";
 
-fn which(bin: &str) -> bool {
+pub(crate) fn which(bin: &str) -> bool {
     std::env::var_os("PATH")
         .map(|paths| std::env::split_paths(&paths).any(|p| p.join(bin).is_file()))
         .unwrap_or(false)
@@ -108,10 +109,10 @@ fn pdflatex_warning() -> Issue {
 #[derive(Serialize, Debug, Clone)]
 pub struct Issue {
     /// `error`, `warning` or `typesetting`.
-    level: &'static str,
-    file: Option<String>,
+    pub(crate) level: &'static str,
+    pub(crate) file: Option<String>,
     line: Option<u32>,
-    message: String,
+    pub(crate) message: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     context: String,
 }
@@ -164,18 +165,28 @@ fn sync_tree(src: &FsPath, dst: &FsPath) -> std::io::Result<()> {
     )
 }
 
-struct RunResult {
-    output: String,
-    timed_out: bool,
+/// The project files mirrored into a build directory by the last [`sync_tree`].
+pub(crate) fn manifest_files(build: &FsPath) -> HashSet<String> {
+    std::fs::read_to_string(build.join(MANIFEST))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| l.split_once('\t').map(|(p, _)| p.to_string()))
+        .collect()
 }
 
-async fn run(
+pub(crate) struct RunResult {
+    pub output: String,
+    /// Killed before it finished: the deadline passed, or somebody pressed Stop.
+    pub timed_out: bool,
+}
+
+pub(crate) async fn run(
     state: &SharedState,
     dir: &FsPath,
     argv: &[String],
-    deadline: Instant,
+    budget: &Budget,
 ) -> std::io::Result<RunResult> {
-    run_env(state, dir, argv, &[], deadline).await
+    run_env(state, dir, argv, &[], budget).await
 }
 
 /// [`run`] with extra environment variables.
@@ -184,7 +195,7 @@ async fn run_env(
     dir: &FsPath,
     argv: &[String],
     env: &[(&str, String)],
-    deadline: Instant,
+    budget: &Budget,
 ) -> std::io::Result<RunResult> {
     let mut full: Vec<String> = state.cfg.compile_wrapper.clone();
     full.extend_from_slice(argv);
@@ -206,10 +217,16 @@ async fn run_env(
     #[cfg(unix)]
     cmd.process_group(0);
     let child = cmd.spawn()?;
-    let pid = child.id();
-    let remaining = deadline.saturating_duration_since(Instant::now());
-    match tokio::time::timeout(remaining, child.wait_with_output()).await {
-        Ok(out) => {
+    let mut group = GroupKill::new(child.id());
+    let mut done = std::pin::pin!(child.wait_with_output());
+    let out = tokio::select! {
+        out = &mut done => Some(out),
+        () = tokio::time::sleep_until(budget.deadline.into()) => None,
+        () = budget.cancel.cancelled() => None,
+    };
+    match out {
+        Some(out) => {
+            group.disarm();
             let out = out?;
             let mut s = String::from_utf8_lossy(&out.stdout).to_string();
             s.push_str(&String::from_utf8_lossy(&out.stderr));
@@ -218,13 +235,11 @@ async fn run_env(
                 timed_out: false,
             })
         }
-        Err(_) => {
-            if let Some(pid) = pid {
-                let _ = Command::new("kill")
-                    .args(["-9", &format!("-{pid}")])
-                    .status()
-                    .await;
-            }
+        None => {
+            group.kill();
+            // keep: Wait for the group to be gone, so nothing writes to the build dir once the
+            // caller releases its lock.
+            let _ = tokio::time::timeout(Duration::from_secs(5), done).await;
             Ok(RunResult {
                 output: String::new(),
                 timed_out: true,
@@ -233,7 +248,7 @@ async fn run_env(
     }
 }
 
-fn stem(main: &str) -> String {
+pub(crate) fn stem(main: &str) -> String {
     main.rsplit_once('.')
         .map(|(s, _)| s.to_string())
         .unwrap_or_else(|| main.to_string())
@@ -241,7 +256,7 @@ fn stem(main: &str) -> String {
 
 /// The main file's directory relative to the project root (`""` for a main file at
 /// the root).
-fn main_dir(main: &str) -> &str {
+pub(crate) fn main_dir(main: &str) -> &str {
     main.rsplit_once('/').map_or("", |(d, _)| d)
 }
 
@@ -249,7 +264,12 @@ fn main_dir(main: &str) -> &str {
 /// its own, otherwise the project's main file. A Typst file is a document unless another
 /// `.typ` file `#import`s or `#include`s it (chapters and libraries are not); a LaTeX file is
 /// one when it has a `\documentclass`. The extension must match the project's compiler.
-fn resolve_document(src: &FsPath, compiler: &str, main: String, focus: Option<&str>) -> String {
+pub(crate) fn resolve_document(
+    src: &FsPath,
+    compiler: &str,
+    main: String,
+    focus: Option<&str>,
+) -> String {
     let Some(focus) = focus.filter(|f| *f != main) else {
         return main;
     };
@@ -271,7 +291,7 @@ fn resolve_document(src: &FsPath, compiler: &str, main: String, focus: Option<&s
     if standalone { focus.to_string() } else { main }
 }
 
-fn has_documentclass(tex: &str) -> bool {
+pub(crate) fn has_documentclass(tex: &str) -> bool {
     tex.lines().any(|l| {
         let code = l.split('%').next().unwrap_or("");
         code.contains("\\documentclass")
@@ -295,7 +315,7 @@ fn typst_imported(src: &FsPath, target: &str) -> bool {
 
 /// The string paths after `import` / `include` keywords, ignoring comments and `@preview`
 /// packages.
-fn typst_deps(text: &str) -> Vec<&str> {
+pub(crate) fn typst_deps(text: &str) -> Vec<&str> {
     let b = text.as_bytes();
     let mut out = Vec::new();
     let mut i = 0;
@@ -350,7 +370,7 @@ fn typst_deps(text: &str) -> Vec<&str> {
 
 /// Resolves a Typst import path written in `from` to a project-relative path: absolute paths
 /// start at the project root, the rest at the importing file's directory.
-fn resolve_typst(from: &str, path: &str) -> Option<String> {
+pub(crate) fn resolve_typst(from: &str, path: &str) -> Option<String> {
     let base = if path.starts_with('/') {
         ""
     } else {
@@ -395,7 +415,7 @@ fn to_root(d: &str) -> String {
 
 /// A path that TeX or SyncTeX reports relative to `base` (a project folder) as a project
 /// path, resolving `.` and `..`. `None` if it leaves the project.
-fn project_path(base: &str, p: &str) -> Option<String> {
+pub(crate) fn project_path(base: &str, p: &str) -> Option<String> {
     let mut parts: Vec<&str> = base.split('/').filter(|s| !s.is_empty()).collect();
     for seg in p.split('/') {
         match seg {
@@ -409,49 +429,71 @@ fn project_path(base: &str, p: &str) -> Option<String> {
     Some(parts.join("/"))
 }
 
-async fn compile_pdflatex(
+/// The TeX command line. Draft mode asks graphicx for frames instead of images from the command
+/// line, before the document loads, so no source file has to change.
+fn tex_argv(latexmk: bool, main: &str, opts: Options) -> AppResult<Vec<String>> {
+    let mut argv: Vec<String> = if latexmk {
+        vec!["latexmk".into(), "-pdf".into()]
+    } else {
+        vec!["pdflatex".into(), "-recorder".into()]
+    };
+    argv.extend(["-interaction=nonstopmode", "-file-line-error", "-synctex=1"].map(String::from));
+    if opts.halt {
+        argv.push("-halt-on-error".into());
+    } else if latexmk {
+        argv.push("-f".into());
+    }
+    if opts.draft {
+        // keep: The name becomes TeX code here (and latexmk expands `%`), so only plain names.
+        let plain = |c: char| c.is_alphanumeric() || "-_./+,= ".contains(c);
+        if !main.chars().all(plain) {
+            return Err(AppError::bad(format!(
+                "draft mode needs a main file name without special characters (got '{main}')"
+            )));
+        }
+        let pre = r"\PassOptionsToPackage{draft}{graphics}\PassOptionsToPackage{draft}{graphicx}";
+        if latexmk {
+            argv.push(format!("-usepretex={pre}"));
+        } else {
+            argv.push(format!("-jobname={}", stem(main)));
+            argv.push(format!("{pre}\\input{{{main}}}"));
+            return Ok(argv);
+        }
+    }
+    argv.push(main.to_string());
+    Ok(argv)
+}
+
+pub(crate) async fn compile_pdflatex(
     state: &SharedState,
     dir: &FsPath,
     main: &str,
-    deadline: Instant,
-) -> std::io::Result<(String, bool)> {
+    opts: Options,
+    budget: &Budget,
+) -> AppResult<(String, bool)> {
     let (dir, main, env) = tex_workdir(dir, main);
     let (dir, main) = (dir.as_path(), main.as_str());
     let s = stem(main);
     let mut transcript = String::new();
     if tools().latexmk {
-        let mut argv = [
-            "latexmk",
-            "-pdf",
-            "-f",
-            "-interaction=nonstopmode",
-            "-file-line-error",
-            "-synctex=1",
-        ]
-        .map(String::from)
-        .to_vec();
-        argv.push(main.to_string());
-        let r = run_env(state, dir, &argv, &env, deadline).await?;
+        let argv = tex_argv(true, main, opts)?;
+        let r = run_env(state, dir, &argv, &env, budget).await?;
         let log = std::fs::read_to_string(dir.join(format!("{s}.log")))
             .unwrap_or_else(|_| r.output.clone());
         return Ok((log, r.timed_out));
     }
-    let mut tex = [
-        "pdflatex",
-        "-interaction=nonstopmode",
-        "-file-line-error",
-        "-synctex=1",
-    ]
-    .map(String::from)
-    .to_vec();
-    tex.push(main.to_string());
+    let tex = tex_argv(false, main, opts)?;
     let mut bib_done = false;
     for pass in 0..4 {
-        let r = run_env(state, dir, &tex, &env, deadline).await?;
+        let r = run_env(state, dir, &tex, &env, budget).await?;
         if r.timed_out {
-            return Ok((transcript, true));
+            let log = std::fs::read(dir.join(format!("{s}.log"))).unwrap_or_default();
+            return Ok((String::from_utf8_lossy(&log).into_owned(), true));
         }
-        let log = std::fs::read_to_string(dir.join(format!("{s}.log"))).unwrap_or(r.output);
+        let mut log = std::fs::read_to_string(dir.join(format!("{s}.log"))).unwrap_or(r.output);
+        if opts.halt && !dir.join(format!("{s}.pdf")).exists() {
+            return Ok((log, false));
+        }
         let mut rerun = log.contains("Rerun to get")
             || log.contains("Rerun LaTeX")
             || log.contains("(rerunfilecheck)");
@@ -459,11 +501,11 @@ async fn compile_pdflatex(
             bib_done = true;
             let aux = std::fs::read_to_string(dir.join(format!("{s}.aux"))).unwrap_or_default();
             if dir.join(format!("{s}.bcf")).exists() && which("biber") {
-                let b = run_env(state, dir, &["biber".into(), s.clone()], &env, deadline).await?;
+                let b = run_env(state, dir, &["biber".into(), s.clone()], &env, budget).await?;
                 transcript.push_str(&b.output);
                 rerun = true;
             } else if aux.contains("\\bibdata") && which("bibtex") {
-                let b = run_env(state, dir, &["bibtex".into(), s.clone()], &env, deadline).await?;
+                let b = run_env(state, dir, &["bibtex".into(), s.clone()], &env, budget).await?;
                 transcript.push_str(&b.output);
                 rerun = true;
             }
@@ -472,13 +514,17 @@ async fn compile_pdflatex(
                     state,
                     dir,
                     &["makeindex".into(), format!("{s}.idx")],
-                    deadline,
+                    budget,
                 )
                 .await?;
                 rerun = true;
             }
         }
         if !rerun || pass == 3 {
+            if !transcript.is_empty() {
+                log.push_str("\n\n[Lightleaf] Bibliography tool output:\n");
+                log.push_str(&transcript);
+            }
             return Ok((log, false));
         }
     }
@@ -494,7 +540,7 @@ async fn compile_folio(
     state: &SharedState,
     dir: &FsPath,
     main: &str,
-    deadline: Instant,
+    budget: &Budget,
 ) -> std::io::Result<(String, bool, Vec<Issue>)> {
     let s = stem(main);
     // keep: Outputs of an earlier run with another engine would be mistaken for this run's:
@@ -511,7 +557,7 @@ async fn compile_folio(
         main,
     ]
     .map(String::from);
-    let r = run(state, dir, &argv, deadline).await?;
+    let r = run(state, dir, &argv, budget).await?;
     let mut issues = parse_folio(&r.output);
     let mut log = r.output;
     if let Ok(tex) = std::fs::read_to_string(dir.join(format!("{s}.log"))) {
@@ -591,7 +637,7 @@ fn parse_folio(output: &str) -> Vec<Issue> {
     issues
 }
 
-fn parse_latex_log(log: &str) -> Vec<Issue> {
+pub(crate) fn parse_latex_log(log: &str) -> Vec<Issue> {
     let lines: Vec<&str> = log.lines().collect();
     let mut issues: Vec<Issue> = Vec::new();
     let mut i = 0;
@@ -732,6 +778,8 @@ pub struct CompileReq {
     /// standalone document (see [`resolve_document`]).
     #[serde(default)]
     pub focus: Option<String>,
+    #[serde(flatten)]
+    pub options: Options,
 }
 
 pub async fn compile(
@@ -741,6 +789,7 @@ pub async fn compile(
     body: Option<Json<CompileReq>>,
 ) -> AppResult<Json<serde_json::Value>> {
     state.require(&id, user.id, Role::Viewer).await?;
+    let ticket = state.compiles.register(&id, user.id);
     let pid = id.clone();
     let (compiler, main_file): (String, String) = state
         .db(move |c| {
@@ -768,6 +817,7 @@ pub async fn compile(
             "compiler '{compiler}' is not installed on this server"
         )));
     }
+    let opts = req.options.supported(&compiler);
     let src = state.cfg.project_dir(&id);
     let build = state.cfg.project_build_dir(&id);
     let main = {
@@ -793,11 +843,14 @@ pub async fn compile(
 
     let arrived = Instant::now();
     let build_lock = state.project_lock(&format!("build:{id}"));
-    let _b = build_lock.lock().await;
+    let _b = tokio::select! {
+        guard = build_lock.lock() => guard,
+        () = ticket.cancel.cancelled() => return Ok(Json(ticket.stopped_result(&main))),
+    };
     // keep: Coalescing: if a compile of the same document started after this request arrived, it
     // already includes every edit this request could have wanted, so reuse its result. With
     // auto-compile and several collaborators, a burst of N requests costs at most two compiles.
-    let key = format!("{id}\0{compiler}\0{main}");
+    let key = format!("{id}\0{compiler}\0{main}\0{}", opts.key());
     if let Some(result) = state.recent_compile(&key, arrived) {
         crate::metrics::Metrics::inc(&state.metrics.compiles_coalesced);
         return Ok(Json(result));
@@ -823,17 +876,26 @@ pub async fn compile(
             room.flush_locked().await?;
         }
         let (s, b) = (src.clone(), build.clone());
-        tokio::task::spawn_blocking(move || sync_tree(&s, &b))
-            .await
-            .map_err(anyhow::Error::from)??;
-    }
-    let _permit = state
-        .compile_slots
-        .acquire()
+        tokio::task::spawn_blocking(move || {
+            if opts.clean {
+                crate::compile_control::clean_build(&b)?;
+            }
+            sync_tree(&s, &b)
+        })
         .await
-        .map_err(anyhow::Error::from)?;
+        .map_err(anyhow::Error::from)??;
+    }
+    let _permit = tokio::select! {
+        permit = state.compile_slots.acquire() => permit.map_err(anyhow::Error::from)?,
+        () = ticket.cancel.cancelled() => {
+            let result = ticket.stopped_result(&main);
+            state.remember_compile(key, started, result.clone());
+            return Ok(Json(result));
+        }
+    };
     let compile_started = Instant::now();
-    let deadline = compile_started + Duration::from_secs(state.cfg.compile_timeout_secs);
+    let budget =
+        ticket.budget(compile_started + Duration::from_secs(state.cfg.compile_timeout_secs));
     let s = stem(&main);
     let pdf = build.join(format!("{s}.pdf"));
     let _ = tokio::fs::remove_file(&pdf).await;
@@ -853,15 +915,15 @@ pub async fn compile(
                 &format!("{s}.pdf"),
             ]
             .map(String::from),
-            deadline,
+            &budget,
         )
         .await?;
         let issues = parse_typst(&r.output);
         (r.output, r.timed_out, issues)
     } else if compiler == "folio" {
-        compile_folio(&state, &build, &main, deadline).await?
+        compile_folio(&state, &build, &main, &budget).await?
     } else {
-        let (log, t) = compile_pdflatex(&state, &build, &main, deadline).await?;
+        let (log, t) = compile_pdflatex(&state, &build, &main, opts, &budget).await?;
         let mut issues = parse_latex_log(&log);
         // keep: TeX ran in the main file's folder (tex_workdir) and names files from there.
         for is in &mut issues {
@@ -872,6 +934,21 @@ pub async fn compile(
         issues.insert(0, pdflatex_warning());
         (log, t, issues)
     };
+    if timed_out {
+        let b = build.clone();
+        tokio::task::spawn_blocking(move || {
+            let sources = manifest_files(&b);
+            crate::compile_control::drop_partial_aux(&b, &sources);
+        })
+        .await
+        .map_err(anyhow::Error::from)?;
+    }
+    if ticket.cancel.is_cancelled() {
+        crate::metrics::Metrics::inc(&state.metrics.compiles_stopped);
+        let result = ticket.stopped_result(&main);
+        state.remember_compile(key, started, result.clone());
+        return Ok(Json(result));
+    }
     let elapsed = compile_started.elapsed().as_millis() as u64;
     let ok = tokio::fs::metadata(&pdf).await.is_ok();
     if ok {
@@ -912,7 +989,21 @@ pub async fn compile(
                 _ => true,
             },
         "mainFile": main,
+        "options": opts,
     });
+    if opts.clean {
+        // keep: A build from scratch also answers everyone waiting for an ordinary one.
+        let plain = Options {
+            clean: false,
+            ..opts
+        }
+        .key();
+        state.remember_compile(
+            format!("{id}\0{compiler}\0{main}\0{plain}"),
+            started,
+            result.clone(),
+        );
+    }
     state.remember_compile(key, started, result.clone());
     Ok(Json(result))
 }
@@ -1122,6 +1213,42 @@ mod tests {
             Some("c.tex")
         );
         assert_eq!(project_path("a", "../../etc/passwd"), None);
+    }
+
+    #[test]
+    fn options_reach_the_tex_command_line() {
+        let none = Options::default();
+        let argv = tex_argv(false, "main.tex", none).unwrap();
+        assert_eq!(argv.last().unwrap(), "main.tex");
+        assert!(
+            !argv
+                .iter()
+                .any(|a| a.contains("halt") || a.contains("draft"))
+        );
+        assert!(
+            tex_argv(true, "main.tex", none)
+                .unwrap()
+                .contains(&"-f".into())
+        );
+
+        let both = Options {
+            draft: true,
+            halt: true,
+            clean: false,
+        };
+        let argv = tex_argv(false, "my main.tex", both).unwrap();
+        assert!(argv.contains(&"-halt-on-error".into()));
+        assert!(argv.contains(&"-jobname=my main".into()));
+        assert!(
+            argv.last()
+                .unwrap()
+                .ends_with(r"{draft}{graphicx}\input{my main.tex}")
+        );
+        let argv = tex_argv(true, "main.tex", both).unwrap();
+        assert!(!argv.contains(&"-f".into()));
+        assert!(argv.iter().any(|a| a.starts_with(r"-usepretex=\Pass")));
+        assert_eq!(argv.last().unwrap(), "main.tex");
+        assert!(tex_argv(false, r"a}\b.tex", both).is_err());
     }
 
     #[test]
