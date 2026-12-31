@@ -19,10 +19,15 @@ export async function openNewProject(page: Page, template: string, name = `${tem
   return id;
 }
 
+/** Clicks into the first line. The middle of the editor may hold a heading, whose Copy button would take the click. */
+export async function focusEditor(page: Page) {
+  await page.locator('.cm-content').click({ position: { x: 20, y: 12 } });
+}
+
 /** Replaces the open file's text (as a paste would, so no auto-closing brackets interfere). */
 export async function setEditorText(page: Page, text: string) {
   const content = page.locator('.cm-content');
-  await content.click();
+  await focusEditor(page);
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.press('Delete');
   await page.keyboard.insertText(text);
@@ -34,8 +39,7 @@ export async function setEditorText(page: Page, text: string) {
 
 /** Puts the cursor at the start of a 1-based line. */
 export async function gotoLine(page: Page, line: number) {
-  const content = page.locator('.cm-content');
-  await content.click();
+  await focusEditor(page);
   await page.keyboard.press('ControlOrMeta+Home');
   for (let i = 1; i < line; i++) await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Home');

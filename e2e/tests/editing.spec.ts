@@ -1,5 +1,5 @@
 import { expect, Page, test } from '@playwright/test';
-import { login, openNewProject } from './helpers';
+import { focusEditor, login, openNewProject } from './helpers';
 
 test.beforeEach(async ({ page }) => {
   await login(page);
@@ -7,7 +7,7 @@ test.beforeEach(async ({ page }) => {
 
 /** Empties the open file and leaves the cursor in it. */
 async function clearEditor(page: Page) {
-  await page.locator('.cm-content').click();
+  await focusEditor(page);
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.press('Delete');
 }
