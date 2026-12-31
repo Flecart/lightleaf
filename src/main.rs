@@ -6,6 +6,7 @@ mod auth;
 mod bibtex;
 mod cli;
 mod collab;
+mod comment_anchors;
 mod compile;
 mod compile_control;
 mod config;
