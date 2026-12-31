@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { get, post, Project, timeAgo, User } from '../api';
-import { Avatar, Icon, Modal, Spinner, toast } from '../ui';
+import { Icon, Modal, Spinner, toast } from '../ui';
 import { ChatMessage, ProjectSocket } from './socket';
 
 // ---------------------------------------------------------------------------------------------
