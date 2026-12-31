@@ -12,6 +12,7 @@ import { useFontSize } from '../writing/store';
 import { PdfHighlight, PdfViewer, PdfViewHandle } from './PdfViewer';
 import { MarkdownPreview, MarkdownViewHandle } from './MarkdownPreview';
 import { Intel } from '../intel/store';
+import { IntelButtons, IntelDock } from '../intel/Dock';
 import { StructurePanel } from '../intel/StructurePanel';
 
 const SYNC_KEY = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘⌥J' : 'Ctrl+Alt+J';
@@ -721,6 +722,7 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
                       </button>
                     )}
                     {canWrite && binding && <ToolbarToggle path={openPath} />}
+                    <IntelButtons intel={intel} />
                   </div>
                   {binding && synced ? (
                     <WritingShell projectId={pid} path={binding.path} canWrite={canWrite} handle={editorHandle} refs={refs} figures={figures} dark={editorDark} onDark={setEditorDark}>
@@ -850,6 +852,7 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
           )}
         </div>
         {comments && !chatOpen && <CommentsPanel store={comments} project={project} user={props.user} openPath={openPath} />}
+        <IntelDock intel={intel} path={openPath} />
         {chatOpen && socketRef.current && (
           <aside class="ed-chat">
             <ChatPanel projectId={pid} socket={socketRef.current} user={props.user} onClose={() => setChatOpen(false)} />

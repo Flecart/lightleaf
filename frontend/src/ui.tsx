@@ -86,6 +86,8 @@ const ICONS: Record<string, string> = {
   check: 'M5 12l5 5 9-10',
   alert: 'M12 9v4M12 17h.01M10.3 3.9L2 18a2 2 0 0 0 1.7 3h16.6a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z',
   outline: 'M4 6h16M8 12h12M12 18h8',
+  book: 'M4 5a2 2 0 0 1 2-2h14v15H6a2 2 0 0 0-2 2zM4 20a2 2 0 0 0 2 1h14v-3M8 7h8M8 11h5',
+  checks: 'M4 6l2 2 3-3M4 13l2 2 3-3M4 20l2 2 3-3M12 6h8M12 13h8M12 20h8',
   tag: 'M3 12V4h8l10 10-8 8zM7.5 7.5h.01',
 };
 
