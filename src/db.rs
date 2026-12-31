@@ -143,6 +143,27 @@ CREATE TABLE IF NOT EXISTS history_seen (
     seen_at    INTEGER NOT NULL,
     PRIMARY KEY (project_id, user_id)
 );
+-- One user's private organisation of the project list (organize.rs).
+CREATE TABLE IF NOT EXISTS project_flags (
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    pinned     INTEGER NOT NULL DEFAULT 0,
+    archived   INTEGER NOT NULL DEFAULT 0,
+    trashed_at INTEGER,
+    PRIMARY KEY (user_id, project_id)
+);
+CREATE TABLE IF NOT EXISTS tags (
+    id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name    TEXT NOT NULL COLLATE NOCASE,
+    color   TEXT NOT NULL,
+    UNIQUE (user_id, name)
+);
+CREATE TABLE IF NOT EXISTS project_tags (
+    tag_id     INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    PRIMARY KEY (tag_id, project_id)
+);
 -- Projects saved as templates (templates.rs); `files` is a JSON list of paths for the gallery.
 CREATE TABLE IF NOT EXISTS templates (
     id          TEXT PRIMARY KEY,
@@ -155,6 +176,8 @@ CREATE TABLE IF NOT EXISTS templates (
     shared      INTEGER NOT NULL DEFAULT 0,
     created_at  INTEGER NOT NULL
 );
+CREATE INDEX IF NOT EXISTS project_flags_project ON project_flags(project_id);
+CREATE INDEX IF NOT EXISTS project_tags_project ON project_tags(project_id);
 CREATE INDEX IF NOT EXISTS templates_owner ON templates(owner_id);
 CREATE INDEX IF NOT EXISTS chat_project ON chat(project_id, id);
 CREATE INDEX IF NOT EXISTS members_user ON members(user_id);

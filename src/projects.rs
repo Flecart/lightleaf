@@ -44,7 +44,9 @@ pub async fn list(State(state): State<SharedState>, user: User) -> AppResult<Jso
             let mut st = c.prepare(&format!(
                 "{PROJECT_SELECT} WHERE p.owner_id = ?1 OR m.user_id IS NOT NULL ORDER BY p.updated_at DESC"
             ))?;
-            st.query_map([user.id], project_json)?.collect::<Result<Vec<_>, _>>()
+            let mut rows = st.query_map([user.id], project_json)?.collect::<Result<Vec<_>, _>>()?;
+            crate::organize::decorate(c, user.id, &mut rows)?;
+            Ok(rows)
         })
         .await?;
     Ok(Json(json!(rows)))
@@ -330,6 +332,7 @@ pub async fn remove(
         // keep: Non-owners "delete" a shared project by leaving it.
         state
             .db(move |c| {
+                crate::organize::forget(c, &pid, user.id)?;
                 c.execute(
                     "DELETE FROM members WHERE project_id = ?1 AND user_id = ?2",
                     params![pid, user.id],
@@ -471,12 +474,17 @@ pub async fn remove_member(
     if uid != user.id {
         state.require(&id, user.id, Role::Owner).await?;
     }
+    let pid = id.clone();
     state
         .db(move |c| {
-            c.execute(
+            let n = c.execute(
                 "DELETE FROM members WHERE project_id = ?1 AND user_id = ?2",
-                params![id, uid],
-            )
+                params![pid, uid],
+            )?;
+            if n > 0 {
+                crate::organize::forget(c, &pid, uid)?;
+            }
+            Ok(n)
         })
         .await?;
     Ok(Json(json!({ "ok": true })))

@@ -19,6 +19,7 @@ mod history;
 mod markdown;
 mod metrics;
 mod notifications;
+mod organize;
 mod outputs;
 mod overleaf;
 mod prefs;
@@ -154,6 +155,13 @@ async fn main() -> anyhow::Result<()> {
         )
         .route("/projects", get(projects::list).post(projects::create))
         .route("/projects/import", post(projects::import_zip))
+        .route("/projects/organize", post(organize::organize))
+        .route("/projects/download", get(organize::download))
+        .route("/tags", get(organize::list_tags).post(organize::create_tag))
+        .route(
+            "/tags/{id}",
+            patch(organize::update_tag).delete(organize::delete_tag),
+        )
         .route("/templates", get(templates::list).post(templates::save))
         .route(
             "/templates/{id}",

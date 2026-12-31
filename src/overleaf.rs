@@ -62,35 +62,60 @@ fn zip_time(meta: &std::fs::Metadata) -> Option<zip::DateTime> {
     .ok()
 }
 
+/// Adds the files of a project to a zip, below `prefix` (empty, or ending in `/`).
+fn add_tree<W: Write + std::io::Seek>(
+    zw: &mut zip::ZipWriter<W>,
+    prefix: &str,
+    root: &Path,
+    skip: impl Fn(&str, &[u8]) -> bool,
+) -> anyhow::Result<()> {
+    let base = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated)
+        .unix_permissions(0o644);
+    for (rel, full, meta) in crate::files::walk(root) {
+        let opts = match zip_time(&meta) {
+            Some(t) => base.last_modified_time(t),
+            None => base,
+        };
+        if meta.is_dir() {
+            zw.add_directory(format!("{prefix}{rel}/"), opts.unix_permissions(0o755))?;
+            continue;
+        }
+        let data = std::fs::read(&full)?;
+        if skip(&rel, &data) {
+            continue;
+        }
+        zw.start_file(format!("{prefix}{rel}"), opts)?;
+        zw.write_all(&data)?;
+    }
+    Ok(())
+}
+
 /// Builds an Overleaf-style source zip: files at the root, directories preserved,
 /// real modification times, `.git` excluded. `skip` lets the caller leave out files
 /// Lightleaf generated itself (such as its default `.gitignore`).
 pub fn export_zip(root: &Path, skip: impl Fn(&str, &[u8]) -> bool) -> anyhow::Result<Vec<u8>> {
-    let mut buf = std::io::Cursor::new(Vec::new());
-    {
-        let mut zw = zip::ZipWriter::new(&mut buf);
-        let base = zip::write::SimpleFileOptions::default()
-            .compression_method(zip::CompressionMethod::Deflated)
-            .unix_permissions(0o644);
-        for (rel, full, meta) in crate::files::walk(root) {
-            let opts = match zip_time(&meta) {
-                Some(t) => base.last_modified_time(t),
-                None => base,
-            };
-            if meta.is_dir() {
-                zw.add_directory(format!("{rel}/"), opts.unix_permissions(0o755))?;
-                continue;
-            }
-            let data = std::fs::read(&full)?;
-            if skip(&rel, &data) {
-                continue;
-            }
-            zw.start_file(rel, opts)?;
-            zw.write_all(&data)?;
-        }
-        zw.finish()?;
+    let mut zw = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    add_tree(&mut zw, "", root, skip)?;
+    Ok(zw.finish()?.into_inner())
+}
+
+/// Writes several projects into one zip, each in its own top-level folder.
+pub fn export_folders(
+    projects: &[(String, std::path::PathBuf)],
+    out: std::fs::File,
+    skip: impl Fn(&str, &[u8]) -> bool,
+) -> anyhow::Result<()> {
+    let mut zw = zip::ZipWriter::new(std::io::BufWriter::new(out));
+    for (folder, root) in projects {
+        zw.add_directory(
+            format!("{folder}/"),
+            zip::write::SimpleFileOptions::default().unix_permissions(0o755),
+        )?;
+        add_tree(&mut zw, &format!("{folder}/"), root, &skip)?;
     }
-    Ok(buf.into_inner())
+    zw.finish()?.flush()?;
+    Ok(())
 }
 
 #[derive(Debug, Default, Serialize)]
