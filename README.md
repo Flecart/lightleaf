@@ -102,6 +102,15 @@ memory, and a small VPS or a Raspberry Pi is enough to run it.
     token), GitHub, GitLab, Gitea, … Tokens are stored encrypted, never in the project
 - **Overleaf-compatible zips** — upload a zip from Overleaf's *Download → Source* (or arXiv, or any project folder). The main document is found using Overleaf's rules, and the TeX engine is detected from `% !TEX program`, `latexmkrc` or packages such as `fontspec`. Exports use Overleaf's layout, so they upload straight back to Overleaf.
 - **Sharing** — invite collaborators as editors or viewers.
+- **Comments** — select text and press **Ctrl+Alt+M** (or the *Comment* button that appears) to start a thread, with
+  replies, editing, resolve/reopen and `@name` mentions with completion. Comments live in the database, never in the
+  source. The panel lists the open file or all files, by open or resolved, and follows the cursor. A comment stays on
+  its text while others edit, across restarts, git pushes, restores and renames. If its text is deleted it is marked
+  *Text deleted* rather than moved to a similar passage; it attaches again when the text comes back, or to a new
+  selection. **Viewers can comment too**: they reply everywhere, resolve their own threads and delete what only they
+  wrote. Resolving or deleting other threads needs edit rights. Copies of a project start without its comments.
+- **Notifications** — the bell on the dashboard and in the editor shows mentions, replies in threads you take part in
+  and projects you were added to (in the app only, no email). It updates live in open projects.
 - Zip import/export (drag a zip onto the dashboard), project copy, image/PDF previews, personal git access tokens, simple admin panel.
 
 ## Quick start
@@ -375,12 +384,13 @@ server.
 - The Markdown preview is inserted into the app's page, so the server renders it inert: raw HTML in a page is shown as text (except a few formatting and list tags, rebuilt with only a plain `class`; `<a href>` links, checked like Markdown links; and `<iframe>`s of project files), links are limited to `http(s):`, `mailto:` and project files (others, such as `javascript:`, are removed with a warning), images to project files, `http(s):` and `data:image/`, and every generated id is prefixed with `md-`. Bibliography entries are shown as escaped plain text, with only `http(s)` URLs (or a DOI) linked. The app's CSP is a second line of defence (no inline scripts), and it also keeps external images from loading in the preview.
 - An `<iframe>` in a Markdown page is shown as an empty frame with a **▶ Run** button, so figures and animations only start when the viewer asks (a started figure keeps running across recompiles). It shows a project file through `/api/projects/<id>/embed/<token>/<path>`, with its real content type, so HTML figures and their scripts run. The frame is sandboxed without `allow-same-origin` (attribute and `CSP: sandbox allow-scripts`), so its scripts get an opaque origin, no cookies and no access to the app or the API as the viewer, and may load only other project files. Because the frame sends no cookie, the random per-project token in the URL is the credential: anyone who has the URL can read the project's files. The token is kept in the project's build directory; delete `.embed-token` there and recompile to rotate it.
 - Snippet and review markup settings are stored per account as opaque JSON (at most 256 KiB each). The browser parses the snippet file as data and never evaluates it, so a snippet file cannot run code, and there is no `unsafe-eval` in the CSP. Review markup rules are validated in the browser (macro names are letters only, colours are hex) before they reach the editor's patterns and styles.
+- Comments and notifications are only served to people who can open the project; leaving a project also hides its notifications. Comment text is plain text (at most 5000 characters), always shown escaped. A project holds at most 2000 threads of 500 messages, and each user's newest 200 notifications are kept.
 - Repositories check out symlinks as plain files (`core.symlinks=false`), and git hooks are disabled.
 - External remotes are limited to `http(s)://`, and a token is only ever sent over `https://`. Remote tokens (e.g. an Overleaf git token) are never written into the project (where a compiled document could read them): they are stored in the database encrypted with ChaCha20-Poly1305 under `LIGHTLEAF_SECRET_KEY` (or `secret.key`), bound to their project, never returned by the API, and dropped when the remote's host changes. Git gets them through an environment-only credential helper that answers only for that host, with the server user's own credential helpers disabled, and git output is redacted before it is shown or logged. Only the owner can set a remote; editors can sync with it, using the owner's token for that one remote. A URL pasted with `user:token@` is split and the token moved to encrypted storage, including remotes saved by older versions.
 
 ## Roadmap ideas
 
-Track changes & comments · rich-text mode · link sharing · invite links · OIDC/LDAP login · two-factor authentication · per-project compile images · Typst live preview (incremental) · word count · vim/emacs keybindings.
+Track changes · rich-text mode · link sharing · invite links · OIDC/LDAP login · two-factor authentication · per-project compile images · Typst live preview (incremental) · word count · vim/emacs keybindings.
 
 ## Contributing
 

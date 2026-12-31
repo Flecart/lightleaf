@@ -91,6 +91,10 @@ src/security.rs  client IP / local-request detection, rate limiters, per-user co
 src/config.rs    every LIGHTLEAF_* env var (keep README's table and .env.example in sync when adding one)
 src/state.rs     AppState: DB pool, locks, compile coalescing cache, limits, metrics
 src/collab.rs    WebSocket rooms, yrs docs, bounded outboxes, flusher
+src/comments.rs  comment threads (tables comment_threads/comment_messages), saving and broadcasting their positions
+src/comment_anchors.rs  where a comment points: CRDT positions while open, quote + context + file hash on disk.
+                 Rule: detach rather than guess; every change needs a unit test with repeated text
+src/notifications.rs  in-app notifications (mentions, replies, added to a project), @mention matching
 src/compile.rs   LaTeX/Typst runs, log parsing, SyncTeX, coalescing + per-user limits
 src/compile_control.rs  stopping compiles (per-request tickets), compile options, cleaning the build dir
 src/outputs.rs   listing and downloading generated files (only what the listing returns is served)
