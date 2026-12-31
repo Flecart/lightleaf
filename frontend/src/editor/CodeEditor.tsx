@@ -31,6 +31,7 @@ import { mathBrackets } from './mathBrackets';
 import { dropFigures, FigureHost } from './dropFigures';
 import { CompiledConfig } from './latexSuite/config';
 import { DEFAULT_RULES, MarkRule } from './markupRules';
+import { editorStatus } from './statusExt';
 import { Issue } from '../api';
 
 export interface EditorHandle {
@@ -124,6 +125,7 @@ export function CodeEditor(props: Props) {
         ]),
         ...languageFor(b.path, propsRef.current.refs),
         commentLines(b.path),
+        editorStatus,
         sections(b.path),
         markup.current.of(aiMarkup(b.path, propsRef.current.markupRules ?? DEFAULT_RULES)),
         propsRef.current.figures ? dropFigures(b.path, b.text, propsRef.current.figures) : [],

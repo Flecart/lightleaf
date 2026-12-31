@@ -16,6 +16,7 @@ import { ChatPanel, GitModal, HistoryPanel, ShareModal } from './Panels';
 import { CompileControls, CompileOptions, compileRun, CompileRun, CompileTime } from './CompileControls';
 import { lazy } from './lazy';
 import { OutputFilesDialog } from './OutputFiles';
+import { StatusBar } from './StatusBar';
 import { ReviewEntry } from '../review/ReviewEntry';
 import { outline, OutlineItem } from './lang';
 import { backward, forward, pdfWords, SourceFile } from './typstSync';
@@ -25,6 +26,7 @@ import { currentDocument } from '../pdf/store';
 import { followsCursor } from '../pdf/viewState';
 
 const LogsView = lazy(() => import('./LogsView').then((m) => m.LogsView));
+const WordCountDialog = lazy(() => import('./WordCountDialog').then((m) => m.WordCountDialog));
 
 const isMdPath = (p: string) => /\.(md|markdown)$/i.test(p);
 
@@ -73,7 +75,7 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
   const [highlight, setHighlight] = useState<PdfHighlight | null>(null);
   const [panel, setPanel] = useState<null | 'history'>(null);
   const [chatOpen, setChatOpen] = useState(false);
-  const [modal, setModal] = useState<null | 'git' | 'share' | 'menu' | 'outputs'>(null);
+  const [modal, setModal] = useState<null | 'git' | 'share' | 'menu' | 'wordcount' | 'outputs'>(null);
   const [prompt, setPrompt] = useState<PromptState | null>(null);
   const [outlineItems, setOutline] = useState<OutlineItem[]>([]);
   const [cursorLine, setCursorLine] = useState(1);
@@ -89,6 +91,7 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
   const [compileOptions, setCompileOptions] = usePref<CompileOptions>(`ll-compile-${pid}`, { draft: false, halt: false });
   const compileOptionsRef = useRef(compileOptions);
   compileOptionsRef.current = compileOptions;
+  const [goalSaved, setGoalSaved] = useState(0);
   const cleanNext = useRef(false);
   const stopping = useRef(false);
   const runs = useRef<CompileRun[]>([]);
@@ -709,6 +712,9 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
                   ) : (
                     <div class="pad muted">Select a file from the tree.</div>
                   )}
+                  {binding && synced && openPath && (
+                    <StatusBar projectId={pid} path={openPath} refresh={`${goalSaved} ${runs.current.length}`} onDetails={() => setModal('wordcount')} />
+                  )}
                 </section>
               )}
               {layout === 'split' && (
@@ -812,6 +818,9 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
       {modal === 'git' && <GitModal project={project} onClose={() => setModal(null)} />}
       {modal === 'share' && <ShareModal project={project} onClose={() => setModal(null)} onChange={loadProject} />}
       {modal === 'outputs' && <OutputFilesDialog projectId={pid} onClose={() => setModal(null)} />}
+      {modal === 'wordcount' && (
+        <WordCountDialog projectId={pid} focus={openPath} canWrite={canWrite} onJump={jumpTo} onClose={() => setModal(null)} onGoal={() => setGoalSaved(goalSaved + 1)} />
+      )}
       {modal === 'menu' && (
         <div class="drawer-backdrop" onClick={(e) => e.target === e.currentTarget && setModal(null)}>
           <aside class="drawer">
@@ -824,6 +833,7 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
             </div>
             <h3>Actions</h3>
             <div class="drawer-col">
+              <button class="btn" onClick={() => setModal('wordcount')}><Icon name="outline" /> Word count</button>
               <button class="btn" onClick={async () => {
                 const r = await post<{ id: string }>(`/api/projects/${pid}/copy`, {});
                 location.hash = `#/project/${r.id}`;
