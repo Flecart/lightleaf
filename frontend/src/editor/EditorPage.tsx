@@ -25,6 +25,7 @@ import { usePdfWindow } from '../pdf/detached';
 import { currentDocument } from '../pdf/store';
 import { followsCursor } from '../pdf/viewState';
 
+const ArxivDialog = lazy(() => import('./ArxivDialog').then((m) => m.ArxivDialog));
 const LogsView = lazy(() => import('./LogsView').then((m) => m.LogsView));
 const WordCountDialog = lazy(() => import('./WordCountDialog').then((m) => m.WordCountDialog));
 
@@ -75,7 +76,7 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
   const [highlight, setHighlight] = useState<PdfHighlight | null>(null);
   const [panel, setPanel] = useState<null | 'history'>(null);
   const [chatOpen, setChatOpen] = useState(false);
-  const [modal, setModal] = useState<null | 'git' | 'share' | 'menu' | 'wordcount' | 'outputs'>(null);
+  const [modal, setModal] = useState<null | 'git' | 'share' | 'menu' | 'wordcount' | 'arxiv' | 'outputs'>(null);
   const [prompt, setPrompt] = useState<PromptState | null>(null);
   const [outlineItems, setOutline] = useState<OutlineItem[]>([]);
   const [cursorLine, setCursorLine] = useState(1);
@@ -817,6 +818,7 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
 
       {modal === 'git' && <GitModal project={project} onClose={() => setModal(null)} />}
       {modal === 'share' && <ShareModal project={project} onClose={() => setModal(null)} onChange={loadProject} />}
+      {modal === 'arxiv' && <ArxivDialog projectId={pid} compiler={project.compiler} onClose={() => setModal(null)} />}
       {modal === 'outputs' && <OutputFilesDialog projectId={pid} onClose={() => setModal(null)} />}
       {modal === 'wordcount' && (
         <WordCountDialog projectId={pid} focus={openPath} canWrite={canWrite} onJump={jumpTo} onClose={() => setModal(null)} onGoal={() => setGoalSaved(goalSaved + 1)} />
@@ -829,6 +831,7 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
             <div class="drawer-row">
               <a class="btn" href={`/api/projects/${pid}/download`}><Icon name="download" /> Source (.zip)</a>
               {pdfUrl && <a class="btn" href={`/api/projects/${pid}/output/output.pdf`} download={`${project.name}.pdf`}><Icon name="download" /> PDF</a>}
+              <button class="btn" onClick={() => setModal('arxiv')}><Icon name="upload" /> For arXiv…</button>
               <button class="btn" onClick={() => setModal('outputs')}><Icon name="log" /> Output files…</button>
             </div>
             <h3>Actions</h3>
