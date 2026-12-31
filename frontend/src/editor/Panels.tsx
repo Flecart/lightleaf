@@ -1,43 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { del, get, Issue, post, Project, timeAgo, User } from '../api';
+import { del, get, post, Project, timeAgo, User } from '../api';
 import { Avatar, Icon, Modal, Spinner, toast } from '../ui';
 import { ChatMessage, ProjectSocket } from './socket';
-
-// ---------------------------------------------------------------------------------------------
-// Compile logs
-// ---------------------------------------------------------------------------------------------
-export function LogsPanel(props: { issues: Issue[]; log: string; onJump: (file: string | null, line: number) => void }) {
-  const [raw, setRaw] = useState(false);
-  const order = { error: 0, warning: 1, typesetting: 2 } as const;
-  const sorted = [...props.issues].sort((a, b) => order[a.level] - order[b.level]);
-  return (
-    <div class="logs">
-      <div class="logs-head">
-        <strong>Logs</strong>
-        <div class="spacer" />
-        <button class="btn small" onClick={() => setRaw(!raw)}>{raw ? 'Show issues' : 'Raw log'}</button>
-      </div>
-      {raw ? (
-        <pre class="raw-log">{props.log || 'No log yet.'}</pre>
-      ) : sorted.length === 0 ? (
-        <div class="pad muted">No errors or warnings. 🎉</div>
-      ) : (
-        <ul class="issues">
-          {sorted.map((is, i) => (
-            <li key={i} class={`issue ${is.level}`} onClick={() => is.line && props.onJump(is.file, is.line)}>
-              <div class="issue-head">
-                <span class="issue-level">{is.level === 'typesetting' ? 'Badbox' : is.level}</span>
-                <span class="issue-loc">{is.file ?? ''}{is.line ? `:${is.line}` : ''}</span>
-              </div>
-              <div class="issue-msg">{is.message}</div>
-              {is.context && <pre class="issue-ctx">{is.context}</pre>}
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
 
 // ---------------------------------------------------------------------------------------------
 // History

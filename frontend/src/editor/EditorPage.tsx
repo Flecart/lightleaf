@@ -12,7 +12,10 @@ import { MarkdownPreview, MarkdownViewHandle } from './MarkdownPreview';
 
 const SYNC_KEY = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘⌥J' : 'Ctrl+Alt+J';
 import { FileTree, TreeActions } from './FileTree';
-import { ChatPanel, GitModal, HistoryPanel, LogsPanel, ShareModal } from './Panels';
+import { ChatPanel, GitModal, HistoryPanel, ShareModal } from './Panels';
+import { CompileControls, CompileOptions, compileRun, CompileRun, CompileTime } from './CompileControls';
+import { lazy } from './lazy';
+import { OutputFilesDialog } from './OutputFiles';
 import { ReviewEntry } from '../review/ReviewEntry';
 import { outline, OutlineItem } from './lang';
 import { backward, forward, pdfWords, SourceFile } from './typstSync';
@@ -20,6 +23,8 @@ import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { usePdfWindow } from '../pdf/detached';
 import { currentDocument } from '../pdf/store';
 import { followsCursor } from '../pdf/viewState';
+
+const LogsView = lazy(() => import('./LogsView').then((m) => m.LogsView));
 
 const isMdPath = (p: string) => /\.(md|markdown)$/i.test(p);
 
@@ -68,7 +73,7 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
   const [highlight, setHighlight] = useState<PdfHighlight | null>(null);
   const [panel, setPanel] = useState<null | 'history'>(null);
   const [chatOpen, setChatOpen] = useState(false);
-  const [modal, setModal] = useState<null | 'git' | 'share' | 'menu'>(null);
+  const [modal, setModal] = useState<null | 'git' | 'share' | 'menu' | 'outputs'>(null);
   const [prompt, setPrompt] = useState<PromptState | null>(null);
   const [outlineItems, setOutline] = useState<OutlineItem[]>([]);
   const [cursorLine, setCursorLine] = useState(1);
@@ -81,6 +86,12 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
   const [split, setSplit] = usePref('ll-split', 50);
   const [sideW, setSideW] = usePref('ll-side', 220);
   const [autoCompile, setAutoCompile] = usePref('ll-autocompile', true);
+  const [compileOptions, setCompileOptions] = usePref<CompileOptions>(`ll-compile-${pid}`, { draft: false, halt: false });
+  const compileOptionsRef = useRef(compileOptions);
+  compileOptionsRef.current = compileOptions;
+  const cleanNext = useRef(false);
+  const stopping = useRef(false);
+  const runs = useRef<CompileRun[]>([]);
   const [editorDark, setEditorDark] = usePref('ll-editor-dark', document.documentElement.dataset.theme === 'dark');
   const [fontSize, setFontSize] = usePref('ll-font', 14);
   const [suite, setSuite] = useState<CompiledConfig | null>(null);
@@ -127,10 +138,18 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
       return;
     }
     compilingRef.current = true;
+    stopping.current = false;
     setCompiling(true);
+    const clean = cleanNext.current;
+    cleanNext.current = false;
     try {
       // The server compiles the open file if it is a standalone document, else the main file.
-      const r = await post<CompileResult>(`/api/projects/${pid}/compile`, { focus: openPathRef.current ?? undefined });
+      const r = await post<CompileResult>(`/api/projects/${pid}/compile`, { focus: openPathRef.current ?? undefined, ...compileOptionsRef.current, clean });
+      runs.current.push(compileRun(r));
+      if (r.status === 'stopped') {
+        toast(stopping.current ? 'Compile stopped' : `${r.stoppedBy} stopped this compile. Recompile to try again.`, 'info');
+        return;
+      }
       setResult(r);
       if (r.pdf) setPdfUrl(r.pdf);
       if (r.markdown) {
@@ -153,6 +172,25 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
       }
     }
   }, [pid]);
+
+  const stopCompile = async (all: boolean) => {
+    stopping.current = true;
+    queued.current = false;
+    clearTimeout(autoTimer.current);
+    try {
+      // The compile request may still be on its way: ask again until the server knows it.
+      for (let i = 0; i < 10; i++) {
+        const r = await post<{ stopped: number }>(`/api/projects/${pid}/compile/stop`, { all });
+        if (r.stopped || !compilingRef.current) {
+          if (all && !compilingRef.current) toast(r.stopped ? 'Compiles stopped' : 'Nothing is compiling', 'info');
+          return;
+        }
+        await new Promise((ok) => setTimeout(ok, 200));
+      }
+    } catch (e: any) {
+      toast(e.message, 'error');
+    }
+  };
 
   const scheduleAuto = () => {
     if (!autoRef.current) return;
@@ -700,14 +738,21 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
               {layout !== 'editor' && (
                 <section class="pane pdf-pane" style={{ flex: 1 }}>
                   <div class="pane-head pdf-head">
-                    <div class="recompile">
-                      <button class={`btn recompile-btn ${compiling ? 'busy' : ''}`} onClick={compile} disabled={compiling} title="Recompile (Ctrl+S)">
-                        {compiling ? <Spinner /> : <Icon name="refresh" />} {compiling ? 'Compiling…' : 'Recompile'}
-                      </button>
-                      <label class="auto-toggle" title="Recompile automatically after edits">
-                        <input type="checkbox" checked={autoCompile} onChange={(e) => setAutoCompile(e.currentTarget.checked)} /> Auto
-                      </label>
-                    </div>
+                    <CompileControls
+                      compiling={compiling}
+                      compiler={project.compiler}
+                      options={compileOptions}
+                      onOptions={setCompileOptions}
+                      auto={autoCompile}
+                      onAuto={setAutoCompile}
+                      canWrite={canWrite}
+                      onCompile={compile}
+                      onClean={() => {
+                        cleanNext.current = true;
+                        compile();
+                      }}
+                      onStop={stopCompile}
+                    />
                     <button class={`btn small logs-btn ${showLogs ? 'active' : ''}`} onClick={() => setShowLogs(!showLogs)}>
                       <Icon name="log" /> Logs
                       {errors > 0 && <span class="count error">{errors}</span>}
@@ -717,13 +762,19 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
                     {result && project && result.mainFile !== project.mainFile && (
                       <span class="muted small hide-sm" title="Compiled the open document instead of the main one">{result.mainFile}</span>
                     )}
-                    {result && <span class="muted small hide-sm">{(result.durationMs / 1000).toFixed(1)}s</span>}
+                    <CompileTime runs={runs.current} />
                     {pdfUrl && (
                       <a class="icon-btn" title="Download PDF" href={`/api/projects/${pid}/output/output.pdf`} download={`${project.name}.pdf`}><Icon name="download" /></a>
                     )}
                   </div>
                   {showLogs ? (
-                    <LogsPanel issues={result?.issues ?? []} log={result?.log ?? ''} onJump={(f, l) => { jumpTo(f, l); }} />
+                    <LogsView
+                      projectId={pid}
+                      issues={result?.issues ?? []}
+                      log={result?.log ?? ''}
+                      onJump={jumpTo}
+                      onAddPackage={canWrite && result ? (pkg) => import('./addPackage').then((m) => m.addPackage(socketRef.current!, result.mainFile, pkg, openPath, editorHandle.current?.view ?? null)).then(scheduleAuto) : undefined}
+                    />
                   ) : (
                     <>
                       {result && (result.status === 'failure' || result.status === 'timeout') && (
@@ -760,6 +811,7 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
 
       {modal === 'git' && <GitModal project={project} onClose={() => setModal(null)} />}
       {modal === 'share' && <ShareModal project={project} onClose={() => setModal(null)} onChange={loadProject} />}
+      {modal === 'outputs' && <OutputFilesDialog projectId={pid} onClose={() => setModal(null)} />}
       {modal === 'menu' && (
         <div class="drawer-backdrop" onClick={(e) => e.target === e.currentTarget && setModal(null)}>
           <aside class="drawer">
@@ -768,6 +820,7 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
             <div class="drawer-row">
               <a class="btn" href={`/api/projects/${pid}/download`}><Icon name="download" /> Source (.zip)</a>
               {pdfUrl && <a class="btn" href={`/api/projects/${pid}/output/output.pdf`} download={`${project.name}.pdf`}><Icon name="download" /> PDF</a>}
+              <button class="btn" onClick={() => setModal('outputs')}><Icon name="log" /> Output files…</button>
             </div>
             <h3>Actions</h3>
             <div class="drawer-col">

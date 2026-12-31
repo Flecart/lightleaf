@@ -67,7 +67,10 @@ export interface Issue {
 }
 
 export interface CompileResult {
-  status: 'success' | 'errors' | 'failure' | 'timeout';
+  status: 'success' | 'errors' | 'failure' | 'timeout' | 'stopped';
+  /** Who pressed Stop. */
+  stoppedBy?: string;
+  options?: { draft: boolean; halt: boolean; clean: boolean };
   durationMs: number;
   pdf: string | null;
   issues: Issue[];
