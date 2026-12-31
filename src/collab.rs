@@ -571,6 +571,94 @@ impl Room {
     }
 }
 
+/// Server-side edits of live documents, used by project-wide replace (`search.rs`).
+impl Hub {
+    /// The current text of a project file as editors see it, loading it into the project's room
+    /// when nobody has it open. The caller must hold the project lock, so the file cannot change
+    /// on disk. `None` when it is missing or not text.
+    pub async fn checkout(
+        &self,
+        id: &str,
+        root: &std::path::Path,
+        path: &str,
+    ) -> Option<(Arc<Room>, String)> {
+        loop {
+            let room = self.room(id, root.to_path_buf());
+            if !room.inner.lock().unwrap().docs.contains_key(path) {
+                let bytes = tokio::fs::read(room.root.join(path)).await.ok()?;
+                let disk = String::from_utf8(bytes)
+                    .ok()
+                    .filter(|s| is_text(s.as_bytes()))?;
+                let mut inner = room.inner.lock().unwrap();
+                inner
+                    .docs
+                    .entry(path.to_string())
+                    .or_insert_with(|| DocEntry::new(&disk));
+            }
+            // keep: the flusher may have dropped the then empty room before the document was added.
+            if self.get(id).is_some_and(|r| Arc::ptr_eq(&r, &room)) {
+                let text = room.inner.lock().unwrap().docs.get(path)?.content();
+                return Some((room, text));
+            }
+        }
+    }
+}
+
+impl Room {
+    /// Applies `edits` (ascending, non-overlapping byte ranges of `expected`) to a loaded document
+    /// and sends them to its editors. Does nothing and returns false when the text is no longer
+    /// `expected`, so an edit that arrived meanwhile is never overwritten.
+    pub fn splice(
+        &self,
+        path: &str,
+        expected: &str,
+        edits: &[(std::ops::Range<usize>, String)],
+    ) -> bool {
+        let mut inner = self.inner.lock().unwrap();
+        let Some(entry) = inner.docs.get_mut(path) else {
+            return false;
+        };
+        if entry.content() != expected {
+            return false;
+        }
+        let mut at = 0;
+        let mut units = 0;
+        let ranges: Vec<(u32, u32)> = edits
+            .iter()
+            .map(|(r, _)| {
+                units += expected[at..r.start].encode_utf16().count() as u32;
+                let len = expected[r.clone()].encode_utf16().count() as u32;
+                let start = units;
+                units += len;
+                at = r.end;
+                (start, len)
+            })
+            .collect();
+        let before = entry.doc.transact().state_vector();
+        {
+            let mut txn = entry.doc.transact_mut();
+            for ((start, len), (_, insert)) in ranges.iter().zip(edits).rev() {
+                if *len > 0 {
+                    entry.text.remove_range(&mut txn, *start, *len);
+                }
+                if !insert.is_empty() {
+                    entry.text.insert(&mut txn, *start, insert);
+                }
+            }
+        }
+        entry.dirty = true;
+        let update = entry.doc.transact().encode_diff_v1(&before);
+        let subs = entry.subscribers.clone();
+        let msg = frame(MSG_UPDATE, path, &update);
+        for id in subs {
+            if let Some(c) = inner.clients.get(&id) {
+                c.tx.send(msg.clone());
+            }
+        }
+        true
+    }
+}
+
 /// Flushes the project's dirty docs to disk (taking the project lock).
 pub async fn flush_project(state: &SharedState, project_id: &str) -> AppResult<()> {
     if let Some(room) = state.hub.get(project_id) {
@@ -801,4 +889,36 @@ async fn client_loop(
     room.broadcast_presence();
     drop(tx);
     writer.abort();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn splice_edits_live_documents_without_losing_newer_text() {
+        let root = std::env::temp_dir().join(format!("ll-splice-{}", crate::util::random_token(6)));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("a.tex"), "é😀 foo, foo\n").unwrap();
+        std::fs::write(root.join("b.pdf"), b"\0").unwrap();
+        let hub = Hub::default();
+        let (room, text) = hub.checkout("p", &root, "a.tex").await.unwrap();
+        assert!(hub.checkout("p", &root, "b.pdf").await.is_none());
+        assert!(hub.checkout("p", &root, "gone").await.is_none());
+
+        let first = text.find("foo").unwrap();
+        let last = text.rfind("foo").unwrap();
+        let edits = [
+            (first..first + 3, "ü😀".to_string()),
+            (last..last + 3, String::new()),
+        ];
+        assert!(room.splice("a.tex", &text, &edits));
+        let (_, now) = hub.checkout("p", &root, "a.tex").await.unwrap();
+        assert_eq!(now, "é😀 ü😀, \n");
+
+        assert!(!room.splice("a.tex", &text, &edits), "the text has changed");
+        room.flush_locked().await.unwrap();
+        assert_eq!(std::fs::read_to_string(root.join("a.tex")).unwrap(), now);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 }
