@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { toggleComment } from '@codemirror/commands';
 import type { EditorView } from '@codemirror/view';
 import { Style, toggleStyle } from '../editor/formatting';
-import type { RefSource } from '../editor/lang';
+import type { RefSource } from './ReferencePicker';
 import { headingAt, headingLevels, insertBlock, insertInline, mathBlocks, setHeading, toggleInlineMath, toggleList, toggleQuote } from './commands';
 import { linkMarkup, type Dialect } from './dialect';
 import { onEditorUpdate } from './extension';

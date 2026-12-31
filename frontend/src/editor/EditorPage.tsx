@@ -13,6 +13,7 @@ import { PdfHighlight, PdfViewer, PdfViewHandle } from './PdfViewer';
 import { MarkdownPreview, MarkdownViewHandle } from './MarkdownPreview';
 import { Intel } from '../intel/store';
 import { IntelButtons, IntelDock } from '../intel/Dock';
+import { referenceItems } from '../intel/complete';
 import { StructurePanel } from '../intel/StructurePanel';
 
 const SYNC_KEY = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘⌥J' : 'Ctrl+Alt+J';
@@ -725,7 +726,7 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
                     <IntelButtons intel={intel} />
                   </div>
                   {binding && synced ? (
-                    <WritingShell projectId={pid} path={binding.path} canWrite={canWrite} handle={editorHandle} refs={refs} figures={figures} dark={editorDark} onDark={setEditorDark}>
+                    <WritingShell projectId={pid} path={binding.path} canWrite={canWrite} handle={editorHandle} refs={referenceItems(intel, binding.path)} figures={figures} dark={editorDark} onDark={setEditorDark}>
                     <CodeEditor
                       binding={binding}
                       readOnly={!canWrite}

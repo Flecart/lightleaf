@@ -3,6 +3,7 @@ import { Completion, CompletionContext, CompletionResult, snippet, startCompleti
 import { indentUnit } from '@codemirror/language';
 import type { EditorView } from '@codemirror/view';
 import { insertTemplate } from '../editor/latexSuite/extension';
+import type { RefSource } from '../writing/ReferencePicker';
 import { ENTRY_TYPES, field, fold, haystack, shortAuthors, year } from './bib';
 import { writtenPath } from './lint';
 import { citeCard, fileCard, KIND_NAMES, labelCard } from './previews';
@@ -128,6 +129,24 @@ function search<T>(items: T[], query: string, hay: (x: T) => string): T[] {
     scored.push({ x, score, i });
   });
   return scored.sort((a, b) => b.score - a.score || a.i - b.i).slice(0, MAX_RESULTS).map((s) => s.x);
+}
+
+/** What the writing toolbar offers to refer to from the file at `path`. */
+export function referenceItems(intel: Intel, path: string): RefSource {
+  const unique = <T,>(list: T[], name: (x: T) => string) => [...new Map(list.map((x) => [name(x), x] as const).reverse()).values()].reverse();
+  return {
+    labels: () => {
+      intel.sync();
+      return unique(intel.index.labels(path), (l) => l.name).map((l) => ({ value: l.name, detail: short(l.context || KIND_NAMES[l.kind]) }));
+    },
+    citations: () => {
+      const entries = path.endsWith('.md') || path.endsWith('.markdown') ? intel.index.allEntries() : intel.index.entries(path);
+      return unique([
+        ...entries.map(({ entry }) => ({ value: entry.key, detail: short([shortAuthors(entry), year(entry), field(entry, 'title')].filter(Boolean).join(' · ')) })),
+        ...intel.index.bibItems(path).map((b) => ({ value: b.name, detail: short(b.text) })),
+      ], (x) => x.value);
+    },
+  };
 }
 
 function labelOptions(intel: Intel, path: string, query: string, cmd: string): Completion[] {

@@ -1,8 +1,20 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { EditorView } from '@codemirror/view';
-import { outline, type RefSource } from '../editor/lang';
+import { outline } from '../editor/lang';
 import { insertInline } from './commands';
 import type { Dialect } from './dialect';
+
+interface RefItem {
+  value: string;
+  /** Heading, caption, or authors and title. */
+  detail: string;
+}
+
+/** The labels and bibliography entries of the project (see `intel/complete.ts`). */
+export interface RefSource {
+  labels(): RefItem[];
+  citations(): RefItem[];
+}
 
 interface Props {
   dialect: Dialect;
@@ -42,10 +54,9 @@ export function ReferencePicker(props: Props) {
   }, []);
 
   const text = props.view()?.state.doc.toString() ?? '';
-  const targets = (): { value: string; label: string }[] => {
-    if (tab === 'cite') return props.refs.citations().map((k) => ({ value: k, label: k }));
-    if (dialect === 'latex') return props.refs.labels().map((k) => ({ value: k, label: k }));
-    if (dialect === 'typst') return [...new Set([...text.matchAll(/(?<![\w@])<([A-Za-z][\w:.-]*)>/g)].map((m) => m[1]!))].map((k) => ({ value: k, label: k }));
+  const targets = (): { value: string; label: string; detail?: string }[] => {
+    if (tab === 'cite') return props.refs.citations().map((r) => ({ ...r, label: r.value }));
+    if (dialect !== 'markdown') return props.refs.labels().map((r) => ({ ...r, label: r.value }));
     return [
       ...outline('x.md', text).map((h) => ({ value: `[${h.title}](#${slug(h.title)})`, label: `# ${h.title}` })),
       ...props.pages().map((p) => ({ value: `[[${p.replace(/\.(md|markdown)$/i, '')}]]`, label: p })),
@@ -53,7 +64,7 @@ export function ReferencePicker(props: Props) {
   };
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const all = targets();
-  const items = all.filter((t) => words.every((w) => t.label.toLowerCase().includes(w))).slice(0, 200);
+  const items = all.filter((t) => words.every((w) => `${t.label} ${t.detail ?? ''}`.toLowerCase().includes(w))).slice(0, 200);
   const at = Math.min(active, Math.max(0, items.length - 1));
 
   const insert = (values: string[]) => {
@@ -106,7 +117,7 @@ export function ReferencePicker(props: Props) {
       </div>
       <input
         ref={(el) => { if (el && !el.dataset.ready) { el.dataset.ready = '1'; el.focus(); } }}
-        placeholder={isCite ? 'Search citation keys' : 'Search'} aria-label="Search references" value={query}
+        placeholder={isCite ? 'Search keys, authors, titles' : 'Search'} aria-label="Search references" value={query}
         onInput={(e) => { setQuery(e.currentTarget.value); setActive(0); }} onKeyDown={onKey}
       />
       <ul ref={list}>
@@ -118,13 +129,13 @@ export function ReferencePicker(props: Props) {
                 onChange={(e) => setChosen(e.currentTarget.checked ? [...chosen, t.value] : chosen.filter((c) => c !== t.value))}
               />
             )}
-            <button onClick={() => insert(chosen.length > 0 ? [...new Set([...chosen, t.value])] : [t.value])}>{t.label}</button>
+            <button onClick={() => insert(chosen.length > 0 ? [...new Set([...chosen, t.value])] : [t.value])} title={t.detail}>{t.label}{t.detail && <span class="wt-detail">{t.detail}</span>}</button>
           </li>
         ))}
       </ul>
       {items.length === 0 && (
         <p class="muted small">
-          {all.length > 0 ? 'No match.' : isCite ? 'No entries found in the project’s .bib files.' : dialect === 'latex' ? 'This file has no \\label yet.' : 'Nothing to refer to yet.'}
+          {all.length > 0 ? 'No match.' : isCite ? 'No entries found in the project’s .bib files.' : dialect === 'latex' ? 'The document has no \\label yet.' : 'Nothing to refer to yet.'}
         </p>
       )}
       <div class="row">

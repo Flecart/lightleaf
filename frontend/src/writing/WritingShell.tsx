@@ -4,12 +4,13 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { EditorView } from '@codemirror/view';
 import type { EditorHandle } from '../editor/CodeEditor';
 import type { FigureHost } from '../editor/dropFigures';
-import type { RefSource } from '../editor/lang';
+import type { RefSource } from './ReferencePicker';
 import { toast } from '../ui';
 import { dialectOf } from './dialect';
 import { FocusOptions } from './EditorSettingsForm';
 import { packageEdit, packageStatus } from './packages';
 import { anchorOf, Popover, type Anchor } from './Popover';
+import { registerCommands } from '../commands/registry';
 import { focusStore, setPrefs, useEditorPrefs, useStore } from './store';
 import { Toolbar } from './Toolbar';
 import './writing.css';
@@ -62,7 +63,16 @@ export function WritingShell(props: Props) {
       }
     };
     window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
+    const group = 'Edit';
+    const off = registerCommands([
+      { id: 'write.symbols', title: 'Symbol palette', group, icon: 'edit', keys: 'Mod-Alt-y', bound: true, keywords: 'greek math characters', run: () => setSymbols((s) => !s) },
+      { id: 'write.table', title: 'Insert or edit a table…', group, icon: 'layout', keywords: 'tabular grid', run: () => openDialog('table')() },
+      { id: 'write.figure', title: 'Insert a figure…', group, icon: 'image', keywords: 'image picture graphics', run: () => openDialog('figure')() },
+    ]);
+    return () => {
+      window.removeEventListener('keydown', key);
+      off();
+    };
   }, [tools]);
 
   const needPackage = async (pkg: string, what: string) => {
