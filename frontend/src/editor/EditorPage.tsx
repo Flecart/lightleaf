@@ -7,6 +7,8 @@ import { FigureHost } from './dropFigures';
 import { loadLatexSuite } from './latexSuite/load';
 import { CompiledConfig } from './latexSuite/config';
 import { loadMarkupRules, MarkRule } from './markupRules';
+import { ToolbarToggle, WritingShell } from '../writing/WritingShell';
+import { useFontSize } from '../writing/store';
 import { PdfHighlight, PdfViewer, PdfViewHandle } from './PdfViewer';
 import { MarkdownPreview, MarkdownViewHandle } from './MarkdownPreview';
 
@@ -112,7 +114,7 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
   const stopping = useRef(false);
   const runs = useRef<CompileRun[]>([]);
   const [editorDark, setEditorDark] = usePref('ll-editor-dark', document.documentElement.dataset.theme === 'dark');
-  const [fontSize, setFontSize] = usePref('ll-font', 14);
+  const [fontSize, setFontSize] = useFontSize();
   const [suite, setSuite] = useState<CompiledConfig | null>(null);
   useEffect(() => {
     loadLatexSuite().then(setSuite);
@@ -331,7 +333,7 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
       compile();
     });
     const keys = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+      if ((e.ctrlKey || e.metaKey) && e.key === 's' && !e.defaultPrevented) {
         e.preventDefault();
         compile();
       }
@@ -728,8 +730,10 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
                         <Icon name="users" size={13} /> Authors
                       </button>
                     )}
+                    {canWrite && binding && <ToolbarToggle path={openPath} />}
                   </div>
                   {binding && synced ? (
+                    <WritingShell projectId={pid} path={binding.path} canWrite={canWrite} handle={editorHandle} refs={refs} figures={figures} dark={editorDark} onDark={setEditorDark}>
                     <CodeEditor
                       binding={binding}
                       readOnly={!canWrite}
@@ -747,6 +751,7 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
                       blame={blameHost}
                       handle={editorHandle}
                     />
+                    </WritingShell>
                   ) : binding ? (
                     <div class="pad center"><Spinner /></div>
                   ) : isImage ? (
