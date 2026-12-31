@@ -119,8 +119,25 @@ memory, and a small VPS or a Raspberry Pi is enough to run it.
   macro name, an action (`add`, `del`, `delmoved`, `note` or `comment`), a label and colours, so you can add your
   own comment or edit macros. The defaults are the AI macros and `\ANG`. These settings only affect the editor: the
   Markdown preview renders only the built-in AI macros.
-- **LaTeX snippets** — a port of the Obsidian [Latex Suite](https://github.com/artisticat1/obsidian-latex-suite) plugin for `.tex` and Markdown files: auto-expanding snippets (`@a` → `\alpha`, `//` → `\frac{}{}`, `a1` → `a_{1}`, …) with tabstops, autofraction (`x/` → `\frac{x}{}`), Tab to leave brackets and math, `&` / `\\` shortcuts in matrix and `align` environments, and auto-sized brackets. Math is detected from `$…$`, `$$…$$`, `\(…\)`, `\[…\]` and the display environments, so snippets stay out of text, comments, verbatim and `\label{…}`-style arguments. In Markdown only `$…$` and `$$…$$` count as math, and code spans and fenced code blocks are left alone. Math delimiters close themselves as you type: `$…$` (also in Typst), `\(…\)`, `\[…\]`, `\{…\}` and `\left( … \right)`. Snippets are edited in **Account settings** in Latex Suite's own syntax, and an Obsidian `data.json` can be imported or exported as is (function replacements are not supported; conceal and math preview are not ported).
-- **Auto-compile**, LaTeX autocomplete (commands, environments, `\ref` labels, `\cite` keys from your `.bib` files), file outline, browser spell-check.
+- **LaTeX snippets** — a port of the Obsidian [Latex Suite](https://github.com/artisticat1/obsidian-latex-suite) plugin for `.tex` and Markdown files: auto-expanding snippets (`@a` → `\alpha`, `//` → `\frac{}{}`, `a1` → `a_{1}`, …) with tabstops, autofraction (`x/` → `\frac{x}{}`), Tab to leave brackets and math, `&` / `\\` shortcuts in matrix and `align` environments, and auto-sized brackets. Math is detected from `$…$`, `$$…$$`, `\(…\)`, `\[…\]` and the display environments, so snippets stay out of text, comments, verbatim and `\label{…}`-style arguments. In Markdown only `$…$` and `$$…$$` count as math, and code spans and fenced code blocks are left alone. Math delimiters close themselves as you type: `$…$` (also in Typst), `\(…\)`, `\[…\]`, `\{…\}` and `\left( … \right)`. Snippets are edited in **Account settings** in Latex Suite's own syntax, and an Obsidian `data.json` can be imported or exported as is (function replacements are not supported; conceal is not ported).
+- **Project-wide completion** — `\ref` and friends list the labels of every file with their heading, caption or
+  equation; `\cite` searches keys, authors, titles and years; your own commands and environments complete with their
+  arguments, as do those of the packages the document loads; also packages, classes, `\input`, `\includegraphics` and
+  `.bib` paths. Typst gets labels, citations, `#let` names and paths. Tab moves through the arguments like in any snippet.
+- **Go to definition, references, rename** — **F12** or **Ctrl+click** (⌘-click) on a reference, citation, command or
+  `\input` opens where it is defined, **Alt+←** (Ctrl+- on macOS) goes back, **Shift+F12** lists every use, and **F2**
+  renames a label, citation key, command or environment in all files of the document at once, also while others are
+  typing in them. Macros of your own that wrap `\ref`, `\cite` or `\label` are understood.
+- **Hover cards** — the equation behind a `\ref`, the full reference behind a `\cite`, a thumbnail for a figure, the
+  definition of a command. The equation at the cursor is previewed as you type, with your own macros (KaTeX).
+- **Checks without compiling** — a Problems panel and dotted marks for undefined and duplicate labels and citations,
+  missing files, unbalanced environments, braces and `$`, broken BibTeX, plus typographic remarks (`...`, straight
+  quotes, missing `~`) with one-click fixes, and unused labels and entries. Rules stay silent when they cannot be sure.
+  Everything can be switched off under **Problems → Options**.
+- **Bibliography panel** — search and sort the entries of all `.bib` files, cite at the cursor, add and edit entries in
+  a form, paste BibTeX, find duplicates (and merge them, citations included), missing fields and uncited entries, tidy
+  the layout. It makes no network requests.
+- **Auto-compile**, outline of the file or of the whole document across `\input`, browser spell-check.
 - **Git integration**
   - every project *is* a git repository: `git clone http://your-host/git/<project-id>`
   - pushes go live for everyone who has the project open

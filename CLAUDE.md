@@ -103,6 +103,8 @@ src/arxiv.rs     arXiv zip: staged copy, .bbl, check compile; src/texcomments.rs
 src/wordcount.rs word counts and goals; twin of frontend/src/editor/wordCount.ts, shared cases in e2e/fixtures
 src/markdown.rs  Markdown projects: pages → inert HTML with line markers, wiki links, backlinks, AI markup
 src/bibtex.rs    small BibTeX reader for Markdown citations (`<d-cite>`)
+src/collab/edits.rs  edits to several files at once through the CRDT (all or none)
+src/intel.rs     sources for the browser's project index (conditional), multi-file edit endpoint
 src/files.rs     file tree, upload (quota), sandboxed file serving
 src/projects.rs  projects, members, chat, zip import (quota), copy
 src/organize.rs  per-user tags, pins, archive, trash; bulk zip download
@@ -118,6 +120,8 @@ frontend/src/writing/  toolbar, symbol palette, table and figure dialogs, smart 
 src/reviewer.rs  optional proxy to the AI reviewer (only coupling point)
 src/assets.rs    embedded, pre-compressed frontend + CSP
 frontend/src/commands/  command registry (`registerCommand`), palette, quick open, search panel, shortcuts help
+frontend/src/intel/  project index: scanners, completion, navigation, checks, hover cards, bibliography (unit tests in
+                 e2e/tests/intel-unit.spec.ts)
 tools/loadtest/  1000-user WebSocket + HTTP load test (see its README)
 e2e/             Playwright browser tests against a throwaway server
 ```
