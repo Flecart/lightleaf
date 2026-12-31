@@ -1,7 +1,7 @@
 import { expect, Page, test } from '@playwright/test';
 import { fuzzyFilter, fuzzyMatch } from '../../frontend/src/commands/fuzzy';
 import { formatKeys, matchesChord } from '../../frontend/src/commands/keys';
-import { ADMIN, ALICE, cursorLine, login, openNewProject, setEditorText } from './helpers';
+import { ADMIN, ALICE, cursorLine, focusEditor, login, openNewProject, setEditorText } from './helpers';
 
 const MOD = 'ControlOrMeta';
 
@@ -190,7 +190,7 @@ test.describe('in a project', () => {
 
   test('quick open finds files, headings and lines', async ({ page }) => {
     await project(page);
-    await page.locator('.cm-content').click();
+    await focusEditor(page);
     await page.keyboard.press(`${MOD}+p`);
     await page.keyboard.type('chmeth');
     await expect(active(page)).toContainText('method.tex');
@@ -232,7 +232,7 @@ test.describe('in a project', () => {
     await page.keyboard.press('Enter');
     await expect(page.locator('.pdf-pane')).toHaveCount(0);
 
-    await page.locator('.cm-content').click();
+    await focusEditor(page);
     await page.keyboard.press(`${MOD}+Shift+p`);
     await expect(page.locator('.palette-section').first()).toHaveText('Recently used');
     await expect(active(page)).toContainText('Layout: editor only');
@@ -256,7 +256,7 @@ test.describe('in a project', () => {
 
   test('the shortcuts help lists commands and editor keys', async ({ page }) => {
     await project(page);
-    await page.locator('.cm-content').click();
+    await focusEditor(page);
     await page.keyboard.press('Shift+F1');
     const row = (name: string) => page.locator('.shortcut-groups dl > div').filter({ has: page.locator('dt', { hasText: new RegExp(`^${name}$`) }) });
     await expect(row('Search in project').locator('kbd')).toHaveText(/^(Ctrl\+Shift\+F|⇧⌘F)$/);

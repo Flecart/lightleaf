@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { login, openNewProject, setEditorText } from './helpers';
+import { focusEditor, login, openNewProject, setEditorText } from './helpers';
 
 /** Features that meet each other: each has its own spec, these tests cover the seams. */
 
@@ -99,7 +99,7 @@ test('the toolbar refers to labels and entries of other files', async ({ page })
 test('the command palette reaches the features of every part of the editor', async ({ page }) => {
   await login(page);
   await openNewProject(page, 'latex');
-  await page.locator('.cm-content').click();
+  await focusEditor(page);
   const command = async (query: string) => {
     await page.keyboard.press('F1');
     await page.locator('.palette input').pressSequentially(query);
