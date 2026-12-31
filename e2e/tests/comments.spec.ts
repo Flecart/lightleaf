@@ -58,6 +58,8 @@ test('comment on a selection, reply, edit, resolve, reopen and delete', async ({
   const box = page.getByLabel('Write a comment…');
   await box.fill('Which <b>fox</b>?');
   await page.getByRole('button', { name: 'Comment', exact: true }).last().click();
+  // keep: the draft's own mark stays until the server has answered.
+  await expect(page.locator('.cm-comment-draft')).toHaveCount(0);
   await expect(marks(page)).toHaveText('brown fox');
   const card = cards(page);
   await expect(card.locator('.cmt-quote')).toHaveText('brown fox');

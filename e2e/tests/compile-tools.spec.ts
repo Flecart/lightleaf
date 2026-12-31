@@ -181,7 +181,8 @@ test('draft mode, stop on first error and recompile from scratch', async ({ page
 
   await menu.click();
   await page.getByLabel('Stop on first error').uncheck();
-  const done = page.waitForResponse((x) => x.url().endsWith('/compile'));
+  // keep: an automatic compile may still be running; the clean one then follows it.
+  const done = page.waitForResponse((x) => x.url().endsWith('/compile') && x.request().postDataJSON().clean);
   await page.getByRole('button', { name: /Recompile from scratch/ }).click();
   r = await (await done).json();
   expect(r).toMatchObject({ status: 'errors', options: { clean: true } });
