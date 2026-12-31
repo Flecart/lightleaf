@@ -15,7 +15,7 @@ interface Wrap {
   close: string;
 }
 
-type Style = 'bold' | 'italic' | 'underline';
+export type Style = 'bold' | 'italic' | 'underline' | 'mono' | 'strike';
 type Dialect = 'latex' | 'typst' | 'markdown';
 
 /** Recognised wrappers per style. The first one is used when adding formatting. */
@@ -27,6 +27,8 @@ const FORMS: Record<Dialect, Record<Style, Wrap[]>> = {
       { open: '\\emph{', close: '}' },
     ],
     underline: [{ open: '\\underline{', close: '}' }],
+    mono: [{ open: '\\texttt{', close: '}' }],
+    strike: [],
   },
   typst: {
     // `*x*` / `_x_` markup does not work inside a word or across paragraphs; the function forms do.
@@ -39,6 +41,8 @@ const FORMS: Record<Dialect, Record<Style, Wrap[]>> = {
       { open: '#emph[', close: ']' },
     ],
     underline: [{ open: '#underline[', close: ']' }],
+    mono: [{ open: '`', close: '`' }],
+    strike: [{ open: '#strike[', close: ']' }],
   },
   markdown: {
     bold: [{ open: '**', close: '**' }],
@@ -49,6 +53,8 @@ const FORMS: Record<Dialect, Record<Style, Wrap[]>> = {
     ],
     // keep: Markdown has no underline and the preview shows raw HTML such as <u> as text.
     underline: [],
+    mono: [{ open: '`', close: '`' }],
+    strike: [{ open: '~~', close: '~~' }],
   },
 };
 
@@ -202,7 +208,7 @@ function toggleRange(state: EditorState, range: SelectionRange, forms: Wrap[]) {
   };
 }
 
-function toggleStyle(dialect: Dialect, style: Style) {
+export function toggleStyle(dialect: Dialect, style: Style) {
   const forms = FORMS[dialect][style];
   return ({ state, dispatch }: { state: EditorState; dispatch: (tr: Transaction) => void }): boolean => {
     if (state.readOnly) return false;
@@ -232,7 +238,7 @@ export function formatKeymap(path: string): KeyBinding[] {
   const dialect = dialectOf(path);
   if (!dialect) return [];
   const styles: Style[] = ['bold', 'italic', 'underline'];
-  const keys: Record<Style, string> = { bold: 'Mod-b', italic: 'Mod-i', underline: 'Mod-u' };
+  const keys: Partial<Record<Style, string>> = { bold: 'Mod-b', italic: 'Mod-i', underline: 'Mod-u' };
   return styles
     .filter((st) => FORMS[dialect][st].length > 0)
     .map((st) => ({ key: keys[st], run: toggleStyle(dialect, st), preventDefault: true }));

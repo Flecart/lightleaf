@@ -16,11 +16,11 @@ export interface FigureHost {
 }
 
 /** pdflatex, xelatex and lualatex include these without extra packages. */
-const LATEX_FIGURE = /\.(png|jpe?g|pdf|eps)$/i;
+export const LATEX_FIGURE = /\.(png|jpe?g|pdf|eps)$/i;
 /** Typst 0.13 (the version in the Docker image) cannot include PDFs. */
-const TYPST_FIGURE = /\.(png|jpe?g|gif|svg|webp)$/i;
+export const TYPST_FIGURE = /\.(png|jpe?g|gif|svg|webp)$/i;
 /** What the browser shows in the Markdown preview. */
-const MARKDOWN_FIGURE = /\.(png|jpe?g|gif|svg|webp)$/i;
+export const MARKDOWN_FIGURE = /\.(png|jpe?g|gif|svg|webp)$/i;
 /** Conventional figure folders, preferred in this order when the project has one. */
 const FIGURE_DIRS = ['figures', 'figs', 'images', 'img', 'fig', 'graphics'];
 
