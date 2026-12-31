@@ -1,0 +1,51 @@
+\documentclass{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amsthm,graphicx,hyperref}
+\newtheorem{theorem}{Theorem}
+\newcommand{\ours}{OurMethod}
+\newcommand{\vect}[1]{\mathbf{#1}}
+\title{A paper}
+\author{Someone}
+\begin{document}
+\maketitle
+\begin{abstract}We study a small problem. It is hard.\end{abstract}
+
+\tableofcontents
+
+\section{Introduction}\label{sec:intro}
+Deep models are large, see \cite{foo_bar} and Section~\ref{sec:intro}. They cost 50\% more
+and need $\vect{x} + \alpha$ memory. % a remark
+This sentence stays the same.\footnote{An old note with \emph{emphasis}.}
+
+A paragraph that will be deleted, with $\mathbf{z}$, \textbf{bold words} and a \url{http://x.y/a_b}.
+
+We define
+\begin{equation}
+  a = b + c \label{eq:one}
+\end{equation}
+where $a$ is a number.
+
+\subsection{Setup}
+\begin{itemize}
+  \item First point with Erd\H{o}s and na\"ive caf\'e.
+  \item Second point.
+  \item Third point \textit{in italics}.
+\end{itemize}
+
+\begin{table}[h]
+  \centering
+  \begin{tabular}{ll}
+    a & 1 \\
+    b & 2 \\
+  \end{tabular}
+  \caption{Numbers for the old run}
+\end{table}
+
+\begin{theorem}
+Every even number is even.
+\end{theorem}
+
+\[ x = y \]
+
+{\em Grouped text} at the end by \ours{} and \ours.
+\end{document}

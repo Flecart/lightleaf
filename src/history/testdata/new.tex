@@ -1,0 +1,60 @@
+\documentclass{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amsthm,graphicx,hyperref}
+\newtheorem{theorem}{Theorem}
+\newcommand{\ours}{OurMethod}
+\newcommand{\vect}[1]{\mathbf{#1}}
+\title{A paper}
+\author{Someone}
+\begin{document}
+\maketitle
+\begin{abstract}We study a much bigger problem — the “café” one. It is hard.\end{abstract}
+
+\tableofcontents
+
+\section{Introduction and \emph{goals}}\label{sec:intro}
+Deep models are huge, see \cite{baz} and Section~\ref{sec:intro}. They cost 70\% more
+and need $\vect{y} + \beta$ memory. % another remark
+This sentence stays the same.\footnote{A new note with \emph{more emphasis}.} \ours{} is new
+and so is \ours\ here; it saves \$5 \& time~too.
+
+We define
+\begin{equation}
+  a = b + c + d \label{eq:one}
+\end{equation}
+where $a$ is a real number.
+
+\paragraph{New heading.} With text after it \dots and a line\\[2pt] break.
+
+\subsection{Setup}
+\begin{itemize}
+  \item First point with Erd\H{o}s and na\"ive caf\'e, na\"{\i}ve.
+  \item[--] A labelled point, freshly added.
+
+  With a second paragraph.
+  \item Third point \textit{in slanted italics}.
+\end{itemize}
+
+\begin{table}[h]
+  \centering
+  \begin{tabular}{ll}
+    a & 1 \\
+    b & 3 \\
+  \end{tabular}
+  \caption{Numbers for the new run}
+\end{table}
+
+\begin{theorem}
+Every even number is even, and every odd number is odd.
+\end{theorem}
+
+\begin{align}
+  x &= y \\
+  y &= z
+\end{align}
+\begin{verbatim}
+$ make % not a comment \end{itemize}
+\end{verbatim}
+
+{\em Grouped text} at the end by \ours{} and \ours.
+\end{document}

@@ -14,6 +14,8 @@
 mod blame;
 mod diff;
 mod log;
+mod markup;
+mod pdf;
 mod restore;
 
 use crate::{
@@ -56,6 +58,8 @@ pub fn routes() -> Router<SharedState> {
         )
         .route("/projects/{id}/versions/restore", post(restore::file))
         .route("/projects/{id}/versions/revert", post(restore::revert))
+        .route("/projects/{id}/versions/pdf", post(pdf::create))
+        .route("/projects/{id}/versions/pdf/{key}", get(pdf::output))
 }
 
 /// Output of a git command, cut at a limit.

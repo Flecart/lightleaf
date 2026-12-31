@@ -568,6 +568,52 @@ async fn compile_folio(
     Ok((log, r.timed_out, issues))
 }
 
+/// One LaTeX run outside the normal compile flow (marked-up PDFs, `history/pdf.rs`).
+pub(crate) struct LatexRun {
+    pub pdf: Option<PathBuf>,
+    pub errors: usize,
+    pub log: String,
+    pub timed_out: bool,
+}
+
+/// Compiles `main` in `dir`, a prepared copy of the sources, with pdflatex when it is installed
+/// and folio otherwise. The caller holds a compile slot.
+pub(crate) async fn compile_latex_in(
+    state: &SharedState,
+    dir: &FsPath,
+    main: &str,
+    deadline: Instant,
+) -> AppResult<LatexRun> {
+    let (log, timed_out, issues) = if tools().compilers.contains(&"pdflatex") {
+        let (log, timed_out) = compile_pdflatex(state, dir, main, deadline).await?;
+        let issues = parse_latex_log(&log);
+        (log, timed_out, issues)
+    } else if tools().compilers.contains(&"folio") {
+        compile_folio(state, dir, main, deadline).await?
+    } else {
+        return Err(AppError::bad(
+            "no LaTeX compiler is installed on this server",
+        ));
+    };
+    let pdf = dir.join(format!("{}.pdf", stem(main)));
+    Ok(LatexRun {
+        pdf: pdf.is_file().then_some(pdf),
+        errors: issues.iter().filter(|i| i.level == "error").count(),
+        log,
+        timed_out,
+    })
+}
+
+/// Runs a tool in the compile sandbox. Returns whether it finished in time.
+pub(crate) async fn run_sandboxed(
+    state: &SharedState,
+    dir: &FsPath,
+    argv: &[String],
+    deadline: Instant,
+) -> std::io::Result<bool> {
+    Ok(!run(state, dir, argv, deadline).await?.timed_out)
+}
+
 /// Header line of a folio diagnostic: `error[E0103]: message`, `warning: message`,
 /// `fatal: message`. Returns the severity label and the message.
 fn folio_header(l: &str) -> Option<(&str, &str)> {
