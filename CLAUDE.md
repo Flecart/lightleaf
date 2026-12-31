@@ -12,6 +12,7 @@ cargo build                                     # debug; use --release for any p
 cargo test --workspace
 cargo fmt --check && cargo xtask lint            # CI: mandatory tier must pass; pedantic etc. only warn
 (cd frontend && npx tsc --noEmit)               # frontend type-check (also part of `npm run build`)
+(cd frontend && npm test)                       # frontend unit tests (node's test runner, frontend/tests/)
 (cd e2e && npm install && npm test)             # browser tests; needs the frontend + debug binary built
 ```
 
@@ -109,7 +110,8 @@ src/git.rs       smart-HTTP git, snapshots, restoring the project
 src/history/     version history API: timeline + labels, tree-to-tree comparison, blame, single-change revert,
                  marked-up PDF (latexdiff or markup.rs), last-seen state (`refs/lightleaf/seen/<user>`)
 src/metrics.rs   Prometheus /metrics
-src/prefs.rs     per-user preferences (Latex Suite settings, review markup rules), opaque JSON per key
+src/prefs.rs     per-user preferences (Latex Suite settings, review markup rules, editor settings), opaque JSON per key
+frontend/src/writing/  toolbar, symbol palette, table and figure dialogs, smart paste, themes, Vim/Emacs, focus mode
 src/reviewer.rs  optional proxy to the AI reviewer (only coupling point)
 src/assets.rs    embedded, pre-compressed frontend + CSP
 frontend/src/commands/  command registry (`registerCommand`), palette, quick open, search panel, shortcuts help

@@ -35,6 +35,26 @@ memory, and a small VPS or a Raspberry Pi is enough to run it.
 - **Quick open and command palette** — `Ctrl+P` finds files by a few letters (`#` finds headings across the project,
   `:12` goes to a line, `>` runs a command); `Ctrl+Shift+P` or `F1` lists every action, the recently used first; and
   `Shift+F1` shows all keyboard shortcuts. On a Mac, use `⌘` instead of `Ctrl`.
+- **Formatting toolbar** — headings, bold/italic/monospace, math, lists, quotes, links, citations and references,
+  figures, tables and commenting out, in the syntax of the open file (LaTeX, Typst or Markdown). It folds into a menu in
+  narrow panes, and **Aa** in the pane header hides it.
+- **Symbol palette** (Ω, Ctrl+Alt+Y) — about 250 symbols by category or search ("tensor", "\otimes"), with the recently used
+  ones first. Outside math a symbol gets its `$…$`. If a symbol, table or figure needs a LaTeX package that the document
+  does not load, the editor says so and can add the `\usepackage`.
+- **Table editor** — build a table as a grid, or put the cursor in an existing one and edit it: rows, columns,
+  alignment, header, booktabs or grid lines, caption, label, and cells pasted from a spreadsheet or CSV. A table with
+  parts that a grid cannot hold (`\multicolumn`, `\cline`, comments, …) is refused and left as it is. Saving only replaces
+  the tabular, the caption and the label.
+- **Figure dialog** — pick project images or upload new ones, set width, caption, label and placement, or arrange several
+  side by side as subfigures.
+- **Paste from Word, Google Docs and the web** — headings, bold, italics, lists, links, tables and KaTeX/Wikipedia math arrive as
+  LaTeX, Typst or Markdown. *Use plain text* in the notice takes the conversion back; Ctrl+Shift+V always pastes plain
+  text. A URL pasted over selected text makes it a link.
+- **Your editor** — nine colour themes, font, line height, wrapping, relative line numbers, spell check language, a section
+  heading that stays in view, and **Vim** (`:w` compiles) or **Emacs** key bindings. Settings are under the toolbar's
+  sliders button and in **Account settings**, and follow your account.
+- **Focus mode** (Ctrl+Alt+Z) — only the text, in a centered column, with optional typewriter scrolling, dimmed other
+  paragraphs and full screen.
 - **Real-time collaboration** — conflict-free editing with [Yjs](https://yjs.dev) CRDTs (server side: [`yrs`](https://github.com/y-crdt/y-crdt)), live cursors and selections, presence avatars, project chat.
 - **LaTeX** — [folio](https://github.com/flecart/folio), a LaTeX compiler written in Rust and the default for new
   projects. It writes SyncTeX for PDF ↔ source jumps (see SyncTeX below), also for documents it hands
@@ -99,7 +119,7 @@ memory, and a small VPS or a Raspberry Pi is enough to run it.
   macro name, an action (`add`, `del`, `delmoved`, `note` or `comment`), a label and colours, so you can add your
   own comment or edit macros. The defaults are the AI macros and `\ANG`. These settings only affect the editor: the
   Markdown preview renders only the built-in AI macros.
-- **LaTeX snippets** — a port of the Obsidian [Latex Suite](https://github.com/artisticat1/obsidian-latex-suite) plugin for `.tex` and Markdown files: auto-expanding snippets (`@a` → `\alpha`, `//` → `\frac{}{}`, `a1` → `a_{1}`, …) with tabstops, autofraction (`x/` → `\frac{x}{}`), Tab to leave brackets and math, `&` / `\\` shortcuts in matrix and `align` environments, and auto-sized brackets. Math is detected from `$…$`, `$$…$$`, `\(…\)`, `\[…\]` and the display environments, so snippets stay out of text, comments, verbatim and `\label{…}`-style arguments. In Markdown only `$…$` and `$$…$$` count as math, and code spans and fenced code blocks are left alone. Math delimiters close themselves as you type: `$…$` (also in Typst), `\(…\)`, `\[…\]`, `\{…\}` and `\left( … \right)`. Snippets are edited in **Account settings** in Latex Suite's own syntax, and an Obsidian `data.json` can be imported or exported as is (function replacements are not supported; conceal, math preview and vim mode are not ported).
+- **LaTeX snippets** — a port of the Obsidian [Latex Suite](https://github.com/artisticat1/obsidian-latex-suite) plugin for `.tex` and Markdown files: auto-expanding snippets (`@a` → `\alpha`, `//` → `\frac{}{}`, `a1` → `a_{1}`, …) with tabstops, autofraction (`x/` → `\frac{x}{}`), Tab to leave brackets and math, `&` / `\\` shortcuts in matrix and `align` environments, and auto-sized brackets. Math is detected from `$…$`, `$$…$$`, `\(…\)`, `\[…\]` and the display environments, so snippets stay out of text, comments, verbatim and `\label{…}`-style arguments. In Markdown only `$…$` and `$$…$$` count as math, and code spans and fenced code blocks are left alone. Math delimiters close themselves as you type: `$…$` (also in Typst), `\(…\)`, `\[…\]`, `\{…\}` and `\left( … \right)`. Snippets are edited in **Account settings** in Latex Suite's own syntax, and an Obsidian `data.json` can be imported or exported as is (function replacements are not supported; conceal and math preview are not ported).
 - **Auto-compile**, LaTeX autocomplete (commands, environments, `\ref` labels, `\cite` keys from your `.bib` files), file outline, browser spell-check.
 - **Git integration**
   - every project *is* a git repository: `git clone http://your-host/git/<project-id>`
