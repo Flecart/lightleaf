@@ -43,6 +43,7 @@ hex = "0.4.3"
 mime_guess = "2.0.5"
 pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
 rand = "0.8"
+regex = "1.13"
 rusqlite = { version = "0.41.1", features = ["bundled"] }
 rust-embed = "8.13.0"
 serde = { version = "1.0.229", features = ["derive"] }

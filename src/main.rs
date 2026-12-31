@@ -25,6 +25,7 @@ mod prefs;
 mod projects;
 mod remote;
 mod reviewer;
+mod search;
 mod secrets;
 mod security;
 mod state;
@@ -231,6 +232,9 @@ async fn main() -> anyhow::Result<()> {
         .route("/projects/{id}/remote/pull", post(remote::remote_pull))
         .route("/projects/{id}/remote/push", post(remote::remote_push))
         .route("/projects/{id}/remote/sync", post(remote::remote_sync))
+        .route("/projects/{id}/search", post(search::search))
+        .route("/projects/{id}/replace", post(search::replace))
+        .route("/projects/{id}/headings", get(search::headings))
         .route("/projects/{id}/ws", get(collab::ws_handler))
         .route(
             "/projects/{id}/review",
