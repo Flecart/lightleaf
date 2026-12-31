@@ -12,11 +12,14 @@ import { MarkdownPreview, MarkdownViewHandle } from './MarkdownPreview';
 
 const SYNC_KEY = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘⌥J' : 'Ctrl+Alt+J';
 import { FileTree, TreeActions } from './FileTree';
-import { ChatPanel, GitModal, HistoryPanel, ShareModal } from './Panels';
+import { ChatPanel, GitModal, ShareModal } from './Panels';
 import { CompileControls, CompileOptions, compileRun, CompileRun, CompileTime } from './CompileControls';
 import { lazy } from './lazy';
 import { OutputFilesDialog } from './OutputFiles';
 import { StatusBar } from './StatusBar';
+import { HistoryView, SinceBanner } from './history/HistoryEntry';
+import { HistoryTarget } from './history/model';
+import { BlameHost } from './history/blame';
 import { ReviewEntry } from '../review/ReviewEntry';
 import { CommentsButton, CommentsPanel } from '../comments/CommentsPanel';
 import { CommentStore } from '../comments/store';
@@ -78,6 +81,13 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
   const [showLogs, setShowLogs] = useState(false);
   const [highlight, setHighlight] = useState<PdfHighlight | null>(null);
   const [panel, setPanel] = useState<null | 'history'>(null);
+  const [historyTarget, setHistoryTarget] = useState<HistoryTarget | null>(null);
+  const openHistory = (t: HistoryTarget | null) => {
+    setHistoryTarget(t);
+    setPanel('history');
+  };
+  const [blameOn, setBlameOn] = useState(false);
+  const blameHost = useMemo(() => new BlameHost(pid, (sha, path) => openHistory({ sha, path })), [pid]);
   const [chatOpen, setChatOpen] = useState(false);
   const [comments, setComments] = useState<CommentStore | null>(null);
   const [modal, setModal] = useState<null | 'git' | 'share' | 'menu' | 'wordcount' | 'arxiv' | 'outputs'>(null);
@@ -363,6 +373,7 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
   const join = (dir: string, name: string) => (dir ? `${dir}/${name}` : name);
   const actions: TreeActions = {
     open: openFile,
+    history: (path) => openHistory({ path }),
     newFile: (dir) =>
       setPrompt({
         title: 'New file',
@@ -647,7 +658,7 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
             {uniqueOthers.length > 5 && <span class="avatar more">+{uniqueOthers.length - 5}</span>}
           </div>
           <button class="tb-btn" onClick={() => setModal('share')}><Icon name="users" /> <span class="hide-sm">Share</span></button>
-          <button class={`tb-btn ${panel === 'history' ? 'active' : ''}`} onClick={() => setPanel(panel === 'history' ? null : 'history')}><Icon name="history" /> <span class="hide-sm">History</span></button>
+          <button class={`tb-btn ${panel === 'history' ? 'active' : ''}`} onClick={() => (panel === 'history' ? setPanel(null) : openHistory(null))}><Icon name="history" /> <span class="hide-sm">History</span></button>
           <button class="tb-btn" onClick={() => setModal('git')}><Icon name="git" /> <span class="hide-sm">Git</span></button>
           {props.reviewer && canWrite && !isMd && <ReviewEntry projectId={pid} onFinished={compile} onOpenFile={openFile} />}
           <button class={`tb-btn ${chatOpen ? 'active' : ''}`} onClick={() => setChatOpen(!chatOpen)}><Icon name="chat" /> <span class="hide-sm">Chat</span></button>
@@ -686,9 +697,10 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
         </aside>
         <div class="splitter" onPointerDown={(e) => dragSplit(e as PointerEvent, 'side')} />
 
-        <div class="ed-main">
+        <div class="ed-main ed-column">
+          <SinceBanner projectId={pid} onCompare={openHistory} />
           {panel === 'history' ? (
-            <HistoryPanel projectId={pid} canWrite={canWrite} onClose={() => setPanel(null)} />
+            <HistoryView projectId={pid} canWrite={canWrite} latex={!isMd && project.compiler !== 'typst'} target={historyTarget} onOpen={(p) => { setPanel(null); openFile(p); }} onClose={() => setPanel(null)} />
           ) : (
             <div class="panes">
               {layout !== 'pdf' && (
@@ -696,6 +708,11 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
                   <div class="pane-head">
                     <span class="crumb">{openPath ?? 'No file open'}</span>
                     {!canWrite && <span class="badge">read only</span>}
+                    {binding && (
+                      <button class={`btn small blame-toggle ${blameOn ? 'active' : ''}`} aria-pressed={blameOn} title="Show who last changed each line" onClick={() => { blameHost.toggle(); setBlameOn(blameHost.on); }}>
+                        <Icon name="users" size={13} /> Authors
+                      </button>
+                    )}
                   </div>
                   {binding && synced ? (
                     <CodeEditor
@@ -712,6 +729,7 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
                       onCursor={setCursorLine}
                       figures={figures}
                       comments={comments}
+                      blame={blameHost}
                       handle={editorHandle}
                     />
                   ) : binding ? (

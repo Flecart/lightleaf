@@ -357,37 +357,6 @@ body.dragging iframe, body.dragging .pdf-scroll { pointer-events: none; }
 .issue-msg { margin-top: 2px; word-break: break-word; }
 .issue-ctx { margin: 6px 0 0; font-size: 11.5px; color: var(--muted); white-space: pre-wrap; }
 
-/* History */
-.history { flex: 1; display: flex; min-width: 0; background: var(--panel); }
-.history-list { width: 320px; flex-shrink: 0; border-right: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; }
-.history-head { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--border); }
-.snapshot { display: flex; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--border); }
-.snapshot input { flex: 1; padding: 5px 8px; }
-.pending-note { font-size: 12px; color: var(--muted); padding: 6px 12px; background: var(--panel-2); border-bottom: 1px solid var(--border); }
-.history-list ul { list-style: none; margin: 0; padding: 0; overflow: auto; }
-.history-list li { padding: 10px 12px; border-bottom: 1px solid var(--border); cursor: pointer; }
-.history-list li:hover { background: var(--panel-2); }
-.history-list li.selected { background: var(--selected); box-shadow: inset 3px 0 var(--green); }
-.commit-msg { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.commit-meta { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; margin-top: 4px; }
-.commit-meta .avatar { width: 18px; height: 18px; font-size: 8px; border: 0; }
-.commit-stat { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
-.history-detail { flex: 1; min-width: 0; overflow: auto; }
-.history-detail-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--border); position: sticky; top: 0; background: var(--panel); }
-.history-files { padding: 8px 16px; border-bottom: 1px solid var(--border); }
-.history-file { display: flex; gap: 10px; font-family: var(--mono); font-size: 12.5px; padding: 2px 0; align-items: center; }
-.history-file span:first-child { flex: 1; }
-.add { color: var(--green); }
-.del { color: var(--danger); }
-.diff { padding: 10px 16px 40px; }
-.diff-file { border: 1px solid var(--border); border-radius: var(--radius); margin-bottom: 14px; overflow: hidden; }
-.diff-name { font-family: var(--mono); font-size: 12.5px; padding: 6px 10px; background: var(--panel-2); border-bottom: 1px solid var(--border); font-weight: 600; }
-.diff pre { margin: 0; font-size: 12.5px; overflow-x: auto; }
-.diff pre div { padding: 0 10px; white-space: pre-wrap; word-break: break-word; }
-.diff .add { background: color-mix(in srgb, var(--green) 14%, transparent); color: inherit; }
-.diff .del { background: color-mix(in srgb, var(--danger) 13%, transparent); color: inherit; }
-.diff .hunk { color: var(--info); background: var(--panel-2); }
-
 /* Chat */
 .ed-chat { width: 300px; flex-shrink: 0; border-left: 1px solid var(--border); background: var(--panel); display: flex; }
 .chat { flex: 1; display: flex; flex-direction: column; min-height: 0; }
@@ -421,7 +390,6 @@ body.dragging iframe, body.dragging .pdf-scroll { pointer-events: none; }
   .dash-main { padding: 16px; }
   .ed-side { display: none; }
   .ed-side + .splitter { display: none; }
-  .history-list { width: 200px; }
   .ed-chat { position: fixed; right: 0; top: 42px; bottom: 0; z-index: 20; }
 }
 

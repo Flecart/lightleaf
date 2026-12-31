@@ -25,6 +25,7 @@ import { languageFor, RefSource } from './lang';
 import { aiMarkup } from './aiMarkupExt';
 import { commentLines } from './commentLines';
 import { sections } from './sections';
+import { blame, BlameHost } from './history/blame';
 import { formatKeymap } from './formatting';
 import { latexSuite } from './latexSuite/extension';
 import { mathBrackets } from './mathBrackets';
@@ -61,6 +62,8 @@ interface Props {
   figures?: FigureHost;
   /** Comment threads of the project. */
   comments?: CommentStore | null;
+  /** Shows who last changed each line, while switched on. */
+  blame?: BlameHost;
   handle: { current: EditorHandle | null };
 }
 
@@ -131,6 +134,7 @@ export function CodeEditor(props: Props) {
         commentLines(b.path),
         editorStatus,
         sections(b.path),
+        blame(propsRef.current.blame, b.path),
         markup.current.of(aiMarkup(b.path, propsRef.current.markupRules ?? DEFAULT_RULES)),
         propsRef.current.figures ? dropFigures(b.path, b.text, propsRef.current.figures) : [],
         propsRef.current.comments ? comments(propsRef.current.comments, b) : [],

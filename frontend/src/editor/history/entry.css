@@ -1,0 +1,13 @@
+/* Parts of the version history that belong to the editor page: banner and blame gutter. */
+.since-banner { display: flex; align-items: center; gap: 10px; padding: 6px 12px; font-size: 13px; background: var(--green-l); border-bottom: 1px solid var(--border); }
+.since-banner > span { flex: 1; min-width: 0; }
+.since-banner .add { color: var(--green); }
+.since-banner .del { color: var(--danger); }
+.ed-column { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ed-column > .panes { min-height: 0; }
+
+.cm-editor .cm-blame { min-width: 104px; font: 11px/1 var(--sans); cursor: pointer; }
+.cm-editor .cm-blame .cm-gutterElement { padding: 0; display: flex; }
+.cm-blame-mark { flex: 1; display: flex; align-items: flex-start; padding: 4px 6px 0; border-left: 3px solid transparent; white-space: nowrap; color: inherit; }
+.cm-blame-mark:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
+.blame-toggle { margin-left: auto; }

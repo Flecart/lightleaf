@@ -50,6 +50,7 @@ export interface TreeActions {
   setMain(path: string): void;
   move(from: string, toDir: string): void;
   upload(files: FileList, dir: string): void;
+  history(path: string): void;
 }
 
 interface Props {
@@ -178,6 +179,7 @@ export function FileTree(props: Props) {
           {menu.node.kind === 'file' && (
             <a href={`/api/projects/${props.projectId}/file?path=${encodeURIComponent(menu.node.path)}`} download={menu.node.name}>Download</a>
           )}
+          {menu.node.kind === 'file' && <button onClick={() => props.actions.history(menu.node.path)}>File history</button>}
           {props.canWrite && (
             <>
               {menu.node.kind === 'dir' && <button onClick={() => props.actions.newFile(menu.node.path)}>New file here</button>}
