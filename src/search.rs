@@ -14,7 +14,7 @@ use crate::{
     collab::flush_project,
     error::{AppError, AppResult},
     files::{check_project_size, project_size, walk},
-    git::commit_pending,
+    git::{commit_pending, git_cmd},
     state::{Role, SharedState},
     util::{is_text, sha256_hex},
 };
@@ -29,10 +29,11 @@ use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
     ops::Range,
     path::Path as FsPath,
+    process::Stdio,
     sync::{Arc, LazyLock},
     time::{Duration, Instant},
 };
-use tokio::sync::Semaphore;
+use tokio::{io::AsyncWriteExt, sync::Semaphore};
 
 const MAX_QUERY: usize = 1000;
 const MAX_REPLACEMENT: usize = 5000;
@@ -625,6 +626,39 @@ fn plural(n: usize, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
 
+/// Those of `paths` that git leaves out of commits (tracked files never are).
+async fn git_ignored(
+    root: &FsPath,
+    paths: impl Iterator<Item = &String>,
+) -> AppResult<HashSet<String>> {
+    let input: String = paths.flat_map(|p| [p.as_str(), "\0"]).collect();
+    if input.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let mut child = git_cmd(root)
+        .args(["check-ignore", "-z", "--stdin"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let mut stdin = child
+        .stdin
+        .take()
+        .ok_or_else(|| anyhow::anyhow!("git has no stdin"))?;
+    let feed = async move { stdin.write_all(input.as_bytes()).await };
+    let (fed, out) = tokio::join!(feed, child.wait_with_output());
+    let out = out?;
+    // keep: 1 means that no path is ignored; anything else must not pass for "nothing ignored".
+    if fed.is_err() || !matches!(out.status.code(), Some(0 | 1)) {
+        return Err(anyhow::anyhow!("git check-ignore failed").into());
+    }
+    Ok(String::from_utf8_lossy(&out.stdout)
+        .split('\0')
+        .filter(|p| !p.is_empty())
+        .map(String::from)
+        .collect())
+}
+
 pub async fn replace(
     State(state): State<SharedState>,
     user: User,
@@ -671,6 +705,7 @@ pub async fn replace(
         })
         .await?
     };
+    let ignored = git_ignored(&root, by_path.keys().filter(|p| known.contains(*p))).await?;
     let mut size = project_size(&root).await;
     let mut files = Vec::new();
     let mut stale = Vec::new();
@@ -682,10 +717,22 @@ pub async fn replace(
             stale.extend(targets);
             continue;
         }
+        if ignored.contains(&path) {
+            skipped.push(json!({ "path": path, "reason": "git ignores this file, so the change could not be undone" }));
+            continue;
+        }
         for _ in 0..REPLACE_ATTEMPTS {
+            let room = state.hub.room(&id, root.clone());
+            let anchors = if room.with_doc(&path, |_, _, _| ()).is_none() {
+                crate::comments::stored(&state, &room, &path).await
+            } else {
+                Vec::new()
+            };
             let Some((room, text)) = state.hub.checkout(&id, &root, &path).await else {
                 break;
             };
+            // keep: somebody who opens the file next relies on whoever loaded it for its comments.
+            crate::comments::on_join(&room, &path, anchors);
             let (m, wanted) = (matcher.clone(), targets.clone());
             let (text, plan) = run(&state, &user, move || {
                 let mut budget = Budget {
@@ -884,6 +931,20 @@ pub async fn headings(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn finds_what_git_ignores() {
+        let root = std::env::temp_dir().join(format!("ll-ignore-{}", crate::util::random_token(6)));
+        std::fs::create_dir_all(&root).unwrap();
+        crate::git::git(&root, &["init", "-q"]).await.unwrap();
+        std::fs::write(root.join(".gitignore"), "*.log\n").unwrap();
+        let paths = ["a.tex", "é x.log", "b.log"].map(String::from);
+        let found = git_ignored(&root, paths.iter()).await.unwrap();
+        assert_eq!(found, HashSet::from(["é x.log".into(), "b.log".into()]));
+        let none = git_ignored(&root, paths[..1].iter()).await.unwrap();
+        assert!(none.is_empty());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 
     fn opts(query: &str) -> Options {
         Options {
