@@ -26,13 +26,14 @@ mod security;
 mod state;
 mod texcomments;
 mod util;
+mod wordcount;
 
 use axum::{
     Router,
     extract::DefaultBodyLimit,
     http::{HeaderName, HeaderValue, header},
     middleware,
-    routing::{delete, get, post},
+    routing::{delete, get, post, put},
 };
 use std::{net::SocketAddr, sync::Arc};
 use tower_http::{
@@ -178,6 +179,8 @@ async fn main() -> anyhow::Result<()> {
             "/projects/{id}/arxiv",
             get(arxiv::download).post(arxiv::export),
         )
+        .route("/projects/{id}/wordcount", get(wordcount::get))
+        .route("/projects/{id}/word-goal", put(wordcount::set_goal))
         .route("/projects/{id}/markdown", get(markdown::page))
         .route("/projects/{id}/embed/{token}/{*path}", get(files::embed))
         .route("/projects/{id}/synctex/pdf", get(compile::synctex_from_pdf))

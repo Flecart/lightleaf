@@ -1,0 +1,17 @@
+[
+  {"name": "plain text and joined words", "format": "latex", "src": "One state-of-the-art test, it's 3.14 --- em---dash a--b ~x~y", "expect": [11, 0, 0, 0, 0, 0]},
+  {"name": "comments and escapes", "format": "latex", "src": "50\\% off % not counted\nR\\&D foo%\n  bar baz\n%TC:ignore\nno no\n%TC:endignore\nend", "expect": [6, 0, 0, 0, 0, 0]},
+  {"name": "math", "format": "latex", "src": "Let $x$ and \\(y\\) be $n$-dimensional: \\[ a \\] $$b$$ \\begin{align*} x &= y \\end{align*} done \\ensuremath{k} \\$5", "expect": [6, 0, 0, 0, 4, 3]},
+  {"name": "headings, captions, notes", "format": "latex", "src": "\\section[Short]{A long title}\nBody\\footnote{A note here}. more\n\\begin{figure}[t]\n\\centering\nignored \\includegraphics{x}\n\\caption{Nice \\textbf{bold} caption}\n\\end{figure}", "expect": [2, 3, 3, 3, 0, 0]},
+  {"name": "accents and formatting", "format": "latex", "src": "na\\\"{\\i}ve caf\\'e \\textbf{bo}ld {\\bf two words} stra\\ss e \\LaTeX{} rocks\\\\[2pt]next", "expect": [9, 0, 0, 0, 0, 0]},
+  {"name": "arguments that are not text", "format": "latex", "src": "See \\ref{fig:a} and \\cite[p.~3]{key} \\textcolor{red}{red text} \\href{http://x.y}{link} \\url{http://a.b} word\\label{x} \\newcommand{\\foo}[2][d]{no words} \\def\\x#1{nope} end", "expect": [7, 0, 0, 0, 0, 0]},
+  {"name": "tables, code, bibliography", "format": "latex", "src": "a \\begin{tabular}{ll} x & y \\begin{tabular}{l} z \\end{tabular} \\end{tabular} b \\verb|x y| c \\begin{verbatim}\nno\n\\end{verbatim} \\begin{thebibliography}{9}\\bibitem{a} No\\end{thebibliography} \\iffalse gone \\ifx no\\fi x \\fi d", "expect": [4, 0, 0, 0, 0, 0]},
+  {"name": "preamble and end", "format": "latex", "src": "\\documentclass{article}\nno \\title{The Title}\n% \\begin{document}\n\\begin{document}\nreal text\n\\end{document}\nafter", "expect": [2, 2, 0, 0, 0, 0]},
+  {"name": "lists and beamer", "format": "latex", "src": "\\begin{itemize}\\item one \\item[Two] three\\end{itemize}\\begin{frame}{Slide title}content\\end{frame}\\begin{abstract}in short\\end{abstract}", "expect": [6, 2, 0, 0, 0, 0]},
+  {"name": "unicode", "format": "latex", "src": "naïve über — 你好 世界 да", "expect": [7, 0, 0, 0, 0, 0]},
+  {"name": "review markup", "format": "latex", "src": "keep \\AIadd[t]{new words} \\AIdel[t]{old} \\AInote{n} \\AI[Bot, minor]{x y} \\ANG{z} end", "expect": [4, 0, 0, 0, 0, 0]},
+  {"name": "typst basics", "format": "typst", "src": "= A heading <intro>\n#set text(size: 11pt)\n#let x = [no]\nHello *bold* _it_ $x$ and $ y $ // comment\n/* no */ see @ref \\\nhttps://x.y/z `code` end#footnote[a note]", "expect": [6, 2, 0, 2, 1, 1]},
+  {"name": "typst figures and calls", "format": "typst", "src": "#figure(\n  image(\"a.png\"),\n  caption: [A nice caption],\n)\n#emph[two words] #table(columns: 2, [a], [b]) #link(\"http://x\")[here] #block(fill: red)[in block]\n#import \"x.typ\": y\n#if a [yes] done", "expect": [7, 0, 3, 0, 0, 0]},
+  {"name": "markdown basics", "format": "markdown", "src": "---\ntitle: No\n---\n# A heading\n\nHello **bold** [link text](http://x.y) `code` $x$ and\n\n$$\ny\n$$\n\n```\nno\n```\n![alt text](a.png) [[page|label here]] <b>tag</b> costs $5\n\n| a | b |\n|---|---|\n\n[^1]: A note\n<!-- no -->\nwell-known word[^1]", "expect": [14, 2, 2, 2, 1, 1]},
+  {"name": "markdown markup", "format": "markdown", "src": "a \\AIadd[t]{new} \\AIdel{old} https://x.y b\n[ref]: http://x\n~~~\n# no\n~~~\n## Sub\nc", "expect": [4, 1, 0, 0, 0, 0]}
+]

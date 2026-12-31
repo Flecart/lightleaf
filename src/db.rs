@@ -71,6 +71,14 @@ CREATE TABLE IF NOT EXISTS user_prefs (
     updated_at INTEGER NOT NULL,
     PRIMARY KEY (user_id, key)
 );
+-- Word goals (wordcount.rs), one per project.
+CREATE TABLE IF NOT EXISTS word_goals (
+    project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+    words      INTEGER NOT NULL,
+    kind       TEXT NOT NULL,
+    scope      TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+);
 CREATE INDEX IF NOT EXISTS chat_project ON chat(project_id, id);
 CREATE INDEX IF NOT EXISTS members_user ON members(user_id);
 CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
