@@ -287,7 +287,13 @@ export function PdfViewer(props: Props) {
     return true;
   };
   const goPage = (i: number) => scrollToPoint({ page: clamp(i, 0, count - 1), x: null, y: null });
-  const turn = (dir: 1 | -1) => goPage(page + dir * (spread === 'single' ? 1 : 2));
+  const turn = (dir: 1 | -1) => {
+    const el = scroller.current;
+    const l = layoutRef.current;
+    if (!el || !l?.boxes.length) return;
+    // keep: `page` is as old as the last render, so quick presses would turn to the same page twice.
+    goPage(pageAt(l, el.scrollTop + el.clientHeight / 3) + dir * (spread === 'single' ? 1 : 2));
+  };
 
   const followLink = async (l: PageLink) => {
     setHovered(null);

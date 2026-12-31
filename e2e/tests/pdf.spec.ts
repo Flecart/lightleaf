@@ -196,8 +196,10 @@ test('zooms, turns pages and remembers the view of a project', async ({ page }) 
   await zoom.selectOption('0.75');
   await expect.poll(width).toBe(459);
   await scroller(page).focus();
-  await page.keyboard.press('ArrowRight');
-  await page.keyboard.press('ArrowRight');
+  // Both presses arrive before the viewer draws again: neither may be lost.
+  await page.evaluate(() => {
+    for (let i = 0; i < 2; i++) document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+  });
   await expect(pageInput(page)).toHaveValue('3');
   await page.waitForTimeout(400);
 
