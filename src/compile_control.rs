@@ -149,6 +149,16 @@ pub struct Budget {
     pub cancel: CancellationToken,
 }
 
+impl Budget {
+    /// For runs that are not project compiles and have no Stop button, such as marked-up PDFs.
+    pub fn until(deadline: Instant) -> Self {
+        Budget {
+            deadline,
+            cancel: CancellationToken::new(),
+        }
+    }
+}
+
 /// Kills a compiler's whole process group unless disarmed. Dropping it covers a request that
 /// disappears mid-compile (the browser tab was closed): `kill_on_drop` only reaches the direct
 /// child, not the TeX engine that latexmk or folio started.

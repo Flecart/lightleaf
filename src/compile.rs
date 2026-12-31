@@ -584,12 +584,14 @@ pub(crate) async fn compile_latex_in(
     main: &str,
     deadline: Instant,
 ) -> AppResult<LatexRun> {
+    let budget = Budget::until(deadline);
     let (log, timed_out, issues) = if tools().compilers.contains(&"pdflatex") {
-        let (log, timed_out) = compile_pdflatex(state, dir, main, deadline).await?;
+        let (log, timed_out) =
+            compile_pdflatex(state, dir, main, Options::default(), &budget).await?;
         let issues = parse_latex_log(&log);
         (log, timed_out, issues)
     } else if tools().compilers.contains(&"folio") {
-        compile_folio(state, dir, main, deadline).await?
+        compile_folio(state, dir, main, &budget).await?
     } else {
         return Err(AppError::bad(
             "no LaTeX compiler is installed on this server",
@@ -611,7 +613,8 @@ pub(crate) async fn run_sandboxed(
     argv: &[String],
     deadline: Instant,
 ) -> std::io::Result<bool> {
-    Ok(!run(state, dir, argv, deadline).await?.timed_out)
+    let budget = Budget::until(deadline);
+    Ok(!run(state, dir, argv, &budget).await?.timed_out)
 }
 
 /// Header line of a folio diagnostic: `error[E0103]: message`, `warning: message`,

@@ -414,7 +414,9 @@ impl Room {
         if expected.is_some_and(|e| e != entry.content()) {
             return Replaced::Changed;
         }
-        if let Some(update) = entry.replace_content(new) {
+        let (update, rows) = entry.replace_tracked(new);
+        self.comments.queue(path, rows, update.is_some());
+        if let Some(update) = update {
             entry.dirty = true;
             let subs = entry.subscribers.clone();
             let msg = frame(MSG_UPDATE, path, &update);
