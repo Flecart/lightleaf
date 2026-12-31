@@ -53,6 +53,21 @@ pub fn join_safe(root: &Path, rel: &str) -> AppResult<(String, PathBuf)> {
     Ok((rel, full))
 }
 
+/// Refuses a path that is, or goes through, a symbolic link: it could leave the project.
+pub async fn refuse_symlinks(root: &Path, rel: &str) -> AppResult<()> {
+    let mut full = root.to_path_buf();
+    for part in rel.split('/') {
+        full.push(part);
+        if tokio::fs::symlink_metadata(&full)
+            .await
+            .is_ok_and(|m| m.file_type().is_symlink())
+        {
+            return Err(AppError::bad("this path is a symbolic link"));
+        }
+    }
+    Ok(())
+}
+
 /// Heuristic: is this content an editable text document?
 pub fn is_text(bytes: &[u8]) -> bool {
     bytes.len() <= 4 * 1024 * 1024 && !bytes.contains(&0) && std::str::from_utf8(bytes).is_ok()

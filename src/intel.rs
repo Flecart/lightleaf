@@ -12,7 +12,7 @@ use crate::{
     error::{AppError, AppResult},
     files::{check_project_size, notify_tree, project_size, walk},
     state::{Role, SharedState},
-    util::{clean_rel_path, is_text},
+    util::{clean_rel_path, is_text, refuse_symlinks},
 };
 use axum::{
     Json,
@@ -144,6 +144,18 @@ pub async fn edits(
     let changed = {
         let lock = state.project_lock(&id);
         let _g = lock.lock().await;
+        for f in &req.files {
+            refuse_symlinks(&root, &f.path).await?;
+            let room = state.hub.room(&id, root.clone());
+            if room.with_doc(&f.path, |_, _, _| ()).is_some() {
+                continue;
+            }
+            // keep: whoever loads a document loads its comments, or they would lose their place.
+            let anchors = crate::comments::stored(&state, &room, &f.path).await;
+            if let Some((room, _)) = state.hub.checkout(&id, &root, &f.path).await {
+                crate::comments::on_join(&room, &f.path, anchors);
+            }
+        }
         let room = state.hub.room(&id, root);
         let changed = room.apply_edits(req.files, &user).await?;
         room.flush_locked().await?;

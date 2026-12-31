@@ -15,7 +15,7 @@ use crate::{
     error::{AppError, AppResult},
     git::{commit_all, commit_pending},
     state::{Role, SharedState},
-    util::clean_rel_path,
+    util::{clean_rel_path, refuse_symlinks},
 };
 use axum::{
     Json,
@@ -25,21 +25,6 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 const UPDATE: &str = "Update from web editor";
-
-/// Refuses a path that is, or goes through, a symbolic link: it could leave the project.
-async fn check_target(root: &std::path::Path, rel: &str) -> AppResult<()> {
-    let mut full = root.to_path_buf();
-    for part in rel.split('/') {
-        full.push(part);
-        if tokio::fs::symlink_metadata(&full)
-            .await
-            .is_ok_and(|m| m.file_type().is_symlink())
-        {
-            return Err(AppError::bad("this path is a symbolic link"));
-        }
-    }
-    Ok(())
-}
 
 /// Replaces a text file, open or not. With `expected`, returns `false` and changes nothing if
 /// an open document no longer has that text. The caller holds the project lock.
@@ -51,7 +36,7 @@ async fn write_text(
     text: &str,
 ) -> AppResult<bool> {
     let root = state.cfg.project_dir(id);
-    check_target(&root, path).await?;
+    refuse_symlinks(&root, path).await?;
     if let Some(room) = state.hub.get(id) {
         match room.replace_open(path, expected, text) {
             Replaced::Done => {
@@ -103,7 +88,7 @@ pub async fn file(
         let text = String::from_utf8_lossy(&bytes);
         write_text(&state, &id, &path, None, &text).await?;
     } else {
-        check_target(&dir, &path).await?;
+        refuse_symlinks(&dir, &path).await?;
         let full = dir.join(&path);
         if let Some(parent) = full.parent() {
             tokio::fs::create_dir_all(parent).await?;
@@ -212,7 +197,7 @@ pub async fn revert(
         if let Some(room) = state.hub.get(&id) {
             room.flush_locked().await?;
         }
-        check_target(&dir, &path).await?;
+        refuse_symlinks(&dir, &path).await?;
         let live = tokio::fs::read(dir.join(&path))
             .await
             .ok()
