@@ -150,8 +150,8 @@ test.describe('in a project', () => {
     expect(await readFile(page, id, 'notes.md')).toContain('check the network');
 
     await page.getByRole('button', { name: 'Undo from History' }).click();
-    await expect(page.locator('.commit-msg', { hasText: /^Replace “network” → “model”/ })).toBeVisible();
-    await expect(page.locator('.commit-msg', { hasText: /^Before replace “network”/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Replace “network” → “model”/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Before replace “network”/ })).toBeVisible();
     const { commits } = await (await page.request.get(`/api/projects/${id}/history`)).json();
     const before = commits.find((c: { message: string }) => c.message.startsWith('Before replace'));
     await page.request.post(`/api/projects/${id}/history/${before.sha}/restore`, { data: { path: 'chapters/method.tex' } });
