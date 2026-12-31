@@ -97,9 +97,19 @@ memory, and a small VPS or a Raspberry Pi is enough to run it.
   - every project *is* a git repository: `git clone http://your-host/git/<project-id>`
   - pushes go live for everyone who has the project open
   - web edits are committed automatically (attributed to whoever made them, with `Co-authored-by` trailers) whenever someone pulls
-  - **History** panel with diffs, labelled versions, and restoring a single file or the whole project
   - push, pull or one-click **Sync** with an external remote: Overleaf (paste the project's git URL and an Overleaf git
     token), GitHub, GitLab, Gitea, … Tokens are stored encrypted, never in the project
+- **Version history** — the **History** panel lists versions by day, with authors, labels and change counts.
+  - Compare a version with the one before, any two versions, or a version with the current state (unsaved edits
+    included). Changed words are highlighted inline, as a unified diff or side by side; images are shown before and
+    after. `n` / `p` jump between changes.
+  - Filter by author, label, text or file (**File history** in the file tree's context menu, followed across renames);
+    add and remove labels on any version, browse the project's files at a version or download it as a zip.
+  - Restore the project, a file, or **revert a single change** while keeping everything edited since.
+  - **Marked-up PDF** of the differences for LaTeX projects, made with `latexdiff` when it is installed and with a
+    cautious built-in markup otherwise.
+  - **Authors** above the editor shows who last changed each line, and a banner tells you what others changed since you
+    last looked.
 - **Overleaf-compatible zips** — upload a zip from Overleaf's *Download → Source* (or arXiv, or any project folder). The main document is found using Overleaf's rules, and the TeX engine is detected from `% !TEX program`, `latexmkrc` or packages such as `fontspec`. Exports use Overleaf's layout, so they upload straight back to Overleaf.
 - **Sharing** — invite collaborators as editors or viewers.
 - **Comments** — select text and press **Ctrl+Alt+M** (or the *Comment* button that appears) to start a thread, with
@@ -295,7 +305,8 @@ src/
   reviewer.rs   optional proxy to the AI review service (reviewer/)
   auth.rs       users, sessions, tokens    compile.rs  LaTeX/Typst, log parsing, SyncTeX
   markdown.rs   Markdown pages, wiki links and backlinks, inert HTML
-  projects.rs   projects, sharing, chat    git.rs      smart HTTP, history, remotes
+  projects.rs   projects, sharing, chat    git.rs      smart HTTP, commits
+  history/      timeline, comparisons, blame, reverts, marked-up PDFs, last-seen versions
   files.rs      file tree, upload, zip     assets.rs   embedded frontend
   overleaf.rs   Overleaf zip import/export, main-file & engine detection
 reviewer/       lightleaf-reviewer: separate AI review service (own crate, image and README)
@@ -386,6 +397,7 @@ server.
 - Snippet and review markup settings are stored per account as opaque JSON (at most 256 KiB each). The browser parses the snippet file as data and never evaluates it, so a snippet file cannot run code, and there is no `unsafe-eval` in the CSP. Review markup rules are validated in the browser (macro names are letters only, colours are hex) before they reach the editor's patterns and styles.
 - Comments and notifications are only served to people who can open the project; leaving a project also hides its notifications. Comment text is plain text (at most 5000 characters), always shown escaped. A project holds at most 2000 threads of 500 messages, and each user's newest 200 notifications are kept.
 - Repositories check out symlinks as plain files (`core.symlinks=false`), and git hooks are disabled.
+- History requests accept only hexadecimal revisions and cleaned project paths, which git gets as literal paths after `--`, so neither can be read as an option or a pattern. Viewers can read the history (including marked-up PDFs) but not restore, revert or label. Marked-up PDFs are built in a scratch copy below the build directory, with the same slots, limits, timeout and `LIGHTLEAF_COMPILE_WRAPPER` as other compiles (`latexdiff` runs in the wrapper too, without `--flatten`, which would follow `\input` outside the project).
 - External remotes are limited to `http(s)://`, and a token is only ever sent over `https://`. Remote tokens (e.g. an Overleaf git token) are never written into the project (where a compiled document could read them): they are stored in the database encrypted with ChaCha20-Poly1305 under `LIGHTLEAF_SECRET_KEY` (or `secret.key`), bound to their project, never returned by the API, and dropped when the remote's host changes. Git gets them through an environment-only credential helper that answers only for that host, with the server user's own credential helpers disabled, and git output is redacted before it is shown or logged. Only the owner can set a remote; editors can sync with it, using the owner's token for that one remote. A URL pasted with `user:token@` is split and the token moved to encrypted storage, including remotes saved by older versions.
 
 ## Roadmap ideas
