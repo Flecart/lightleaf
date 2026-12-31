@@ -17,6 +17,9 @@ import { ReviewEntry } from '../review/ReviewEntry';
 import { outline, OutlineItem } from './lang';
 import { backward, forward, pdfWords, SourceFile } from './typstSync';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
+import { usePdfWindow } from '../pdf/detached';
+import { currentDocument } from '../pdf/store';
+import { followsCursor } from '../pdf/viewState';
 
 const isMdPath = (p: string) => /\.(md|markdown)$/i.test(p);
 
@@ -469,7 +472,7 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
 
   const syncToCode = async (page: number, x: number, y: number) => {
     if (typst) {
-      const doc = pdfDoc.current;
+      const doc = (await currentDocument(pdfUrl)) ?? pdfDoc.current;
       if (!doc) return;
       const [words, files] = await Promise.all([pdfWords(doc), typstSources()]);
       const r = backward(page, x, y, words, files);
@@ -490,30 +493,43 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
     }
   };
 
-  const syncToPdf = async () => {
-    if (!openPath) return;
+  /** `quiet` (follow the cursor): no messages, no change of layout, and no box on the PDF. */
+  const syncToPdf = async (opts?: { quiet?: boolean } | Event) => {
+    const quiet = !!opts && 'quiet' in opts && !!opts.quiet;
+    if (!openPath || (quiet && (isMdRef.current || syncUnavailable))) return;
+    if (quiet) await currentDocument(pdfUrl);
     if (isMdRef.current) return mdToPreview();
     if (syncUnavailable) {
       toast(syncUnavailable, 'info');
       return;
     }
-    if (layout === 'editor') setLayout('split');
+    if (layout === 'editor' && !quiet && !pdfWindow.open) setLayout('split');
     if (typst) {
       const view = editorHandle.current?.view;
-      const doc = pdfDoc.current;
+      const doc = (await currentDocument(pdfUrl)) ?? pdfDoc.current;
       const r = view && doc ? forward(view.state.doc.toString(), view.state.selection.main.head, await pdfWords(doc)) : null;
-      if (r) setHighlight({ ...r, nonce: Date.now() });
-      else toast('No PDF location for this line', 'info');
+      if (r) setHighlight({ ...r, nonce: Date.now(), soft: quiet });
+      else if (!quiet) toast('No PDF location for this line', 'info');
       return;
     }
     try {
       const line = editorHandle.current?.cursorLine() ?? cursorLine;
       const r = await get<any>(`/api/projects/${pid}/synctex/code?file=${encodeURIComponent(openPath)}&line=${line}`);
-      setHighlight({ page: r.page, h: r.h, v: r.v, w: r.width ?? 100, hh: r.height ?? 12, nonce: Date.now() });
+      setHighlight({ page: r.page, h: r.h, v: r.v, w: r.width ?? 100, hh: r.height ?? 12, nonce: Date.now(), soft: quiet });
     } catch {
-      toast('No PDF location for this line', 'info');
+      if (!quiet) toast('No PDF location for this line', 'info');
     }
   };
+
+  const pdfWindow = usePdfWindow({
+    user: props.user.id, project: pid, url: pdfUrl, name: project?.name ?? '', compiling, highlight,
+    onSync: syncToCode, onCompile: compile, onOpen: (open) => setLayout(open ? 'editor' : 'split'),
+  });
+  const compiles = useRef(0);
+  useEffect(() => {
+    // keep: the compile on opening a project must not move the PDF away from the remembered position.
+    if (result?.pdf && ++compiles.current > 1 && followsCursor()) syncToPdf({ quiet: true });
+  }, [pdfUrl]);
 
   /** The code behind the part of the PDF in view (the ← arrow). */
   const syncFromPdfView = () => {
@@ -726,7 +742,7 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
                           handle={mdView}
                         />
                       ) : (
-                        <PdfViewer url={pdfUrl} highlight={highlight} handle={pdfView} onDoubleClick={syncToCode} onDocument={(d) => (pdfDoc.current = d)} />
+                        <PdfViewer url={pdfUrl} projectId={pid} onDetach={() => pdfWindow.show() || toast('The browser blocked the PDF window', 'error')} highlight={highlight} handle={pdfView} onDoubleClick={syncToCode} onDocument={(d) => (pdfDoc.current = d)} />
                       )}
                     </>
                   )}

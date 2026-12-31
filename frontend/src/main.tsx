@@ -6,6 +6,7 @@ import { ProjectsPage } from './pages/Projects';
 import { SettingsPage } from './pages/Settings';
 import { AdminPage } from './pages/Admin';
 import { EditorPage } from './editor/EditorPage';
+import { DetachedPage } from './pdf/DetachedPage';
 import { registerToastHost } from './ui';
 import './styles.css';
 
@@ -56,6 +57,8 @@ function App() {
     return <AuthPage config={config} mode={hash === '/register' || (config.firstUser && config.signup) ? 'register' : 'login'} onAuth={refresh} />;
   }
 
+  const pdf = hash.match(/^\/project\/([0-9a-f]+)\/pdf(?:\/([0-9a-f]+))?$/);
+  if (pdf) return <DetachedPage key={pdf[1]} projectId={pdf[1]!} user={user} tab={pdf[2] ?? null} />;
   const m = hash.match(/^\/project\/([0-9a-f]+)/);
   if (m) return <EditorPage key={m[1]} projectId={m[1]!} user={user} reviewer={config.reviewer} />;
   if (hash === '/settings') return <SettingsPage user={user} config={config} onLogout={() => setUser(null)} />;
