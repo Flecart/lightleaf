@@ -9,15 +9,13 @@ import {
   highlightActiveLineGutter,
   highlightSpecialChars,
   keymap,
-  lineNumbers,
   rectangularSelection,
 } from '@codemirror/view';
 import { defaultKeymap, indentWithTab } from '@codemirror/commands';
-import { bracketMatching, defaultHighlightStyle, foldGutter, foldKeymap, indentOnInput, syntaxHighlighting } from '@codemirror/language';
+import { bracketMatching, foldGutter, foldKeymap, indentOnInput } from '@codemirror/language';
 import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } from '@codemirror/autocomplete';
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
 import { Diagnostic, lintGutter, setDiagnostics } from '@codemirror/lint';
-import { oneDark } from '@codemirror/theme-one-dark';
 import * as Y from 'yjs';
 import { yCollab, yUndoManagerKeymap } from 'y-codemirror.next';
 import { DocBinding } from './socket';
@@ -36,6 +34,9 @@ import { editorStatus } from './statusExt';
 import { Issue } from '../api';
 import { comments } from '../comments/extension';
 import type { CommentStore } from '../comments/store';
+import { dialectOf } from '../writing/dialect';
+import { editorTheme, numberGutter, writingTools } from '../writing/extension';
+import { useEditorPrefs } from '../writing/store';
 
 export interface EditorHandle {
   view: EditorView | null;
@@ -67,13 +68,6 @@ interface Props {
   handle: { current: EditorHandle | null };
 }
 
-const lightTheme = EditorView.theme({
-  '&': { backgroundColor: 'var(--editor-bg)', color: 'var(--text)' },
-  '.cm-gutters': { backgroundColor: 'var(--gutter-bg)', color: 'var(--muted)', border: 'none' },
-  '.cm-activeLine': { backgroundColor: 'var(--active-line)' },
-  '.cm-activeLineGutter': { backgroundColor: 'var(--active-line)' },
-});
-
 export function CodeEditor(props: Props) {
   const host = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -88,7 +82,7 @@ export function CodeEditor(props: Props) {
 
   const fontTheme = (size: number) => EditorView.theme({ '&': { fontSize: `${size}px` }, '.cm-content': { fontFamily: 'var(--mono)' } });
   const suiteExt = (path: string, cfg: CompiledConfig | null) => latexSuite(path, cfg, () => undoRef.current?.stopCapturing());
-  const themeExt = (dark: boolean) => (dark ? oneDark : [lightTheme, syntaxHighlighting(defaultHighlightStyle, { fallback: true })]);
+  const { lightTheme, darkTheme } = useEditorPrefs();
 
   const build = () => {
     const b = propsRef.current.binding;
@@ -98,7 +92,8 @@ export function CodeEditor(props: Props) {
     const state = EditorState.create({
       doc: b.text.toString(),
       extensions: [
-        lineNumbers(),
+        writingTools({ path: b.path, dialect: dialectOf(b.path), undo, compile: () => propsRef.current.onCompile() }),
+        numberGutter(),
         highlightActiveLineGutter(),
         highlightSpecialChars(),
         foldGutter(),
@@ -115,8 +110,6 @@ export function CodeEditor(props: Props) {
         highlightActiveLine(),
         highlightSelectionMatches(),
         lintGutter(),
-        EditorView.lineWrapping,
-        EditorView.contentAttributes.of({ spellcheck: 'true', autocorrect: 'off', autocapitalize: 'off' }),
         keymap.of([
           { key: 'Mod-s', run: () => (propsRef.current.onCompile(), true), preventDefault: true },
           { key: 'Mod-Enter', run: () => (propsRef.current.onCompile(), true) },
@@ -139,7 +132,7 @@ export function CodeEditor(props: Props) {
         propsRef.current.figures ? dropFigures(b.path, b.text, propsRef.current.figures) : [],
         propsRef.current.comments ? comments(propsRef.current.comments, b) : [],
         yCollab(b.text, b.awareness, { undoManager: undo }),
-        theme.current.of(themeExt(propsRef.current.dark)),
+        theme.current.of(editorTheme(propsRef.current.dark)),
         font.current.of(fontTheme(propsRef.current.fontSize)),
         ro.current.of(EditorState.readOnly.of(propsRef.current.readOnly)),
         suite.current.of(suiteExt(b.path, propsRef.current.latexSuite)),
@@ -202,8 +195,8 @@ export function CodeEditor(props: Props) {
   }, [props.binding]);
 
   useEffect(() => {
-    viewRef.current?.dispatch({ effects: theme.current.reconfigure(themeExt(props.dark)) });
-  }, [props.dark]);
+    viewRef.current?.dispatch({ effects: theme.current.reconfigure(editorTheme(props.dark)) });
+  }, [props.dark, lightTheme, darkTheme]);
   useEffect(() => {
     viewRef.current?.dispatch({ effects: font.current.reconfigure(fontTheme(props.fontSize)) });
   }, [props.fontSize]);
