@@ -12,6 +12,7 @@ import { useFontSize } from '../writing/store';
 import { PdfHighlight, PdfViewer, PdfViewHandle } from './PdfViewer';
 import { MarkdownPreview, MarkdownViewHandle } from './MarkdownPreview';
 import { Intel } from '../intel/store';
+import { StructurePanel } from '../intel/StructurePanel';
 
 const SYNC_KEY = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘⌥J' : 'Ctrl+Alt+J';
 import { FileTree, TreeActions } from './FileTree';
@@ -691,25 +692,15 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
         />
         <aside class="ed-side" style={{ width: `${sideW}px` }}>
           <FileTree projectId={pid} entries={entries} selected={openPath} mainFile={project.mainFile} canWrite={canWrite} presence={presenceByPath} actions={actions} />
-          {outlineItems.length > 0 && (
-            <div class={`outline ${outlineOpen ? 'open' : ''}`}>
-              <button class="outline-head" onClick={() => setOutlineOpen(!outlineOpen)}>
-                <Icon name={outlineOpen ? 'chevron-down' : 'chevron'} size={12} /> File outline
-              </button>
-              {outlineOpen && (
-                <ul>
-                  {outlineItems.map((o) => {
-                    const active = outlineItems.filter((x) => x.line <= cursorLine).pop() === o;
-                    return (
-                      <li class={active ? 'active' : ''} style={{ paddingLeft: `${10 + o.level * 10}px` }} onClick={() => editorHandle.current?.gotoLine(o.line)}>
-                        {o.title}
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
-          )}
+          <StructurePanel
+            intel={intel}
+            path={openPath}
+            items={outlineItems}
+            cursorLine={cursorLine}
+            open={outlineOpen}
+            onToggle={() => setOutlineOpen(!outlineOpen)}
+            onLine={(line) => editorHandle.current?.gotoLine(line)}
+          />
         </aside>
         <div class="splitter" onPointerDown={(e) => dragSplit(e as PointerEvent, 'side')} />
 
