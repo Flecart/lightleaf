@@ -133,6 +133,7 @@ async fn main() -> anyhow::Result<()> {
             "/me/review-markup",
             get(prefs::get_review_markup).put(prefs::put_review_markup),
         )
+        .route("/me/editor", get(prefs::get_editor).put(prefs::put_editor))
         .route(
             "/me/sessions",
             get(auth::list_sessions).delete(auth::delete_other_sessions),

@@ -1,8 +1,9 @@
 //! Per-user editor preferences that follow the account across browsers.
 //!
-//! Two exist today: the Latex Suite configuration (snippets, snippet variables and the plain
-//! settings, in the shape of Obsidian's `data.json`) and the review markup rules (which macros the
-//! editor highlights with accept/reject buttons). The server stores each as an opaque JSON object:
+//! Three exist today: the Latex Suite configuration (snippets, snippet variables and the plain
+//! settings, in the shape of Obsidian's `data.json`), the review markup rules (which macros the
+//! editor highlights with accept/reject buttons), and the editor settings (themes, font, key
+//! bindings, focus mode; see `frontend/src/writing/prefs.ts`). The server stores each as an opaque JSON object:
 //! only the browser of the same user interprets it, and it is never executed.
 
 use crate::{
@@ -21,6 +22,7 @@ const MAX_PREF_BYTES: usize = 256 * 1024;
 
 const LATEX_SUITE: &str = "latex_suite";
 const REVIEW_MARKUP: &str = "review_markup";
+const EDITOR: &str = "editor";
 
 /// Check a preference value and serialize it for storage.
 fn encode(value: &Value) -> AppResult<String> {
@@ -125,6 +127,22 @@ pub async fn put_review_markup(
     Json(req): Json<PutSettings>,
 ) -> AppResult<Json<Value>> {
     store(&state, &user, REVIEW_MARKUP, &req.settings).await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// `GET /api/me/editor`: `{ "settings": {…} }`, or `null` when the user keeps the defaults.
+pub async fn get_editor(State(state): State<SharedState>, user: User) -> AppResult<Json<Value>> {
+    let settings = load(&state, &user, EDITOR).await?;
+    Ok(Json(json!({ "settings": settings })))
+}
+
+/// `PUT /api/me/editor`: store the editor settings; `null` goes back to the defaults.
+pub async fn put_editor(
+    State(state): State<SharedState>,
+    user: User,
+    Json(req): Json<PutSettings>,
+) -> AppResult<Json<Value>> {
+    store(&state, &user, EDITOR, &req.settings).await?;
     Ok(Json(json!({ "ok": true })))
 }
 
