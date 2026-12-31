@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 import { post, PublicConfig } from '../api';
 import { Logo } from '../ui';
+import { afterLogin } from './Join';
 
 export function AuthPage(props: { config: PublicConfig; mode: 'login' | 'register'; onAuth: () => void }) {
   const [mode, setMode] = useState(props.mode);
@@ -17,7 +18,7 @@ export function AuthPage(props: { config: PublicConfig; mode: 'login' | 'registe
     try {
       if (mode === 'register') await post('/api/auth/register', { email, name, password });
       else await post('/api/auth/login', { email, password });
-      location.hash = '#/';
+      location.hash = afterLogin();
       props.onAuth();
     } catch (err: any) {
       setError(err.message);

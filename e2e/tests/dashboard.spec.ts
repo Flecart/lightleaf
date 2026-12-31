@@ -204,3 +204,107 @@ test('saves a project as a template, private until shared', async ({ page, brows
   expect((await other.request.get(`/api/projects/${copy}/file?path=style.sty`)).ok()).toBeTruthy();
   await other.context().close();
 });
+
+test('share links: opt-in, survive the login, never downgrade, can be reset', async ({ page, browser }) => {
+  await login(page);
+  const name = unique('Linked');
+  const id = await create(page.request, name);
+  await page.goto(`/#/project/${id}`);
+  await page.getByRole('button', { name: 'Share' }).click();
+  const view = modal(page).getByRole('switch').first();
+  const edit = modal(page).getByRole('switch').last();
+  await expect(view).not.toBeChecked();
+  await expect(edit).not.toBeChecked();
+  await view.click();
+  const viewLink = await modal(page).getByLabel('Link that lets people view').inputValue();
+  await edit.click();
+  const editLink = await modal(page).getByLabel('Link that lets people edit').inputValue();
+  expect(viewLink).toMatch(/#\/join\/[0-9a-f]{64}$/);
+
+  const guest = await (await browser.newContext()).newPage();
+  await guest.goto(viewLink);
+  await guest.getByLabel('Email').fill(ADMIN.email);
+  await guest.getByLabel('Password').fill(ADMIN.password);
+  await guest.getByRole('button', { name: 'Log in' }).click();
+  await expect(guest.getByRole('heading', { name: `Join “${name}”` })).toBeVisible();
+  expect((await guest.request.get(`/api/projects/${id}`)).status(), 'nothing happens before confirming').toBe(404);
+  await guest.getByRole('button', { name: 'Join project' }).click();
+  await expect(guest.locator('.pane-head').getByText('read only')).toBeVisible();
+  await expect(modal(page).getByLabel('Role of Admin')).toHaveValue('viewer');
+
+  await guest.goto(editLink);
+  await guest.getByRole('button', { name: 'Get edit access' }).click();
+  await expect(guest.locator('.cm-content')).toBeVisible();
+  await expect(guest.getByText('read only')).toHaveCount(0);
+  await guest.goto(viewLink);
+  await expect(guest).toHaveURL(new RegExp(`project/${id}`));
+  expect((await (await guest.request.get(`/api/projects/${id}`)).json()).role).toBe('editor');
+
+  expect((await guest.request.get(`/api/projects/${id}/share`)).status(), 'only the owner sees links').toBe(403);
+  page.once('dialog', (d) => d.accept());
+  await modal(page).getByRole('button', { name: 'Reset' }).last().click();
+  await expect(modal(page).getByLabel('Link that lets people edit')).not.toHaveValue(editLink);
+  const old = await guest.request.post('/api/join/preview', { data: { token: editLink.split('/').pop() } });
+  const junk = await guest.request.post('/api/join/preview', { data: { token: 'junk' } });
+  expect(old.status()).toBe(404);
+  expect(await old.text()).toBe(await junk.text());
+  await guest.goto(editLink);
+  await expect(guest.getByText('Cannot open this link')).toBeVisible();
+
+  await view.click();
+  await expect(modal(page).getByLabel('Link that lets people view')).toHaveCount(0);
+  expect((await guest.request.post('/api/join', { data: { token: viewLink.split('/').pop() } })).status()).toBe(404);
+  await guest.context().close();
+});
+
+test('role changes and removal reach an open editor at once', async ({ page, browser }) => {
+  await login(page);
+  const id = await create(page.request, unique('Roles'), 'latex');
+  await member(page.request, id, ADMIN.email, 'editor');
+  const guest = await session(browser, ADMIN);
+  await guest.goto(`/#/project/${id}`);
+  await expect(guest.locator('.cm-content')).toBeVisible();
+  await expect(guest.getByText('read only')).toHaveCount(0);
+
+  await page.goto(`/#/project/${id}`);
+  await page.getByRole('button', { name: 'Share' }).click();
+  await modal(page).getByLabel('Role of Admin').selectOption('viewer');
+  await expect(guest.locator('.pane-head').getByText('read only')).toBeVisible();
+  await modal(page).getByLabel('Role of Admin').selectOption('editor');
+  await expect(guest.getByText('read only')).toHaveCount(0);
+
+  page.once('dialog', (d) => d.accept());
+  await modal(page).getByLabel('Remove Admin').click();
+  await expect(guest.getByText('You no longer have access')).toBeVisible();
+  await expect(guest.locator('.dash-main')).toBeVisible();
+  await guest.context().close();
+});
+
+test('transfers ownership after typing the project name', async ({ page, browser }) => {
+  await login(page);
+  const name = unique('Handover');
+  const id = await create(page.request, name);
+  await member(page.request, id, ADMIN.email, 'viewer');
+  await page.request.post(`/api/projects/${id}/share`, { data: { role: 'viewer' } });
+  const remote = { url: 'https://git.example.org/a/b.git', username: 'git', token: 'secret-token' };
+  expect((await page.request.post(`/api/projects/${id}/remote`, { data: remote })).ok()).toBeTruthy();
+
+  await page.goto(`/#/project/${id}`);
+  await page.getByRole('button', { name: 'Share' }).click();
+  await modal(page).getByLabel('Role of Admin').selectOption('owner');
+  const go = modal(page).getByRole('button', { name: 'Transfer ownership' });
+  await expect(go).toBeDisabled();
+  await modal(page).getByLabel('Project name').fill(name);
+  await go.click();
+  await expect(modal(page).getByText('Only the owner can change who has access.')).toBeVisible();
+
+  const guest = await session(browser, ADMIN);
+  const p = await (await guest.request.get(`/api/projects/${id}`)).json();
+  expect(p.role).toBe('owner');
+  expect(p.members.map((m: { email: string; role: string }) => [m.email, m.role])).toEqual([[ALICE.email, 'editor']]);
+  const r = await (await guest.request.get(`/api/projects/${id}/remote`)).json();
+  expect(r).toMatchObject({ url: remote.url, token: null });
+  expect(await (await guest.request.get(`/api/projects/${id}/share`)).json()).toEqual({ viewer: null, editor: null });
+  expect((await page.request.post(`/api/projects/${id}/transfer`, { data: { userId: 1 } })).status()).toBe(403);
+  await guest.context().close();
+});

@@ -14,7 +14,8 @@ import { MarkdownPreview, MarkdownViewHandle } from './MarkdownPreview';
 
 const SYNC_KEY = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘⌥J' : 'Ctrl+Alt+J';
 import { FileTree, TreeActions } from './FileTree';
-import { ChatPanel, GitModal, ShareModal } from './Panels';
+import { ChatPanel, GitModal } from './Panels';
+import { ShareModal } from './ShareModal';
 import { CompileControls, CompileOptions, compileRun, CompileRun, CompileTime } from './CompileControls';
 import { lazy } from './lazy';
 import { OutputFilesDialog } from './OutputFiles';
@@ -311,6 +312,10 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
           }
           break;
         }
+        case 'access-removed':
+          toast('You no longer have access to this project');
+          location.hash = '#/';
+          break;
         case 'project-deleted':
           toast('This project was deleted', 'error');
           location.hash = '#/';
@@ -869,7 +874,7 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
       </div>
 
       {modal === 'git' && <GitModal project={project} onClose={() => setModal(null)} />}
-      {modal === 'share' && <ShareModal project={project} onClose={() => setModal(null)} onChange={loadProject} />}
+      {modal === 'share' && <ShareModal project={project} user={props.user} onClose={() => setModal(null)} onChange={loadProject} />}
       {modal === 'arxiv' && <ArxivDialog projectId={pid} compiler={project.compiler} onClose={() => setModal(null)} />}
       {modal === 'outputs' && <OutputFilesDialog projectId={pid} onClose={() => setModal(null)} />}
       {modal === 'wordcount' && (

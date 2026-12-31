@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { del, get, post, Project, timeAgo, User } from '../api';
+import { get, post, Project, timeAgo, User } from '../api';
 import { Avatar, Icon, Modal, Spinner, toast } from '../ui';
 import { ChatMessage, ProjectSocket } from './socket';
 
@@ -134,75 +134,6 @@ export function GitModal(props: { project: Project; onClose: () => void }) {
           </div>
         </form>
       )}
-    </Modal>
-  );
-}
-
-// ---------------------------------------------------------------------------------------------
-// Share
-// ---------------------------------------------------------------------------------------------
-export function ShareModal(props: { project: Project; onClose: () => void; onChange: () => void }) {
-  const [email, setEmail] = useState('');
-  const [role, setRole] = useState('editor');
-  const isOwner = props.project.role === 'owner';
-  const add = async (e: Event) => {
-    e.preventDefault();
-    try {
-      await post(`/api/projects/${props.project.id}/members`, { email, role });
-      setEmail('');
-      props.onChange();
-    } catch (err: any) {
-      toast(err.message, 'error');
-    }
-  };
-  return (
-    <Modal title="Share project" onClose={props.onClose}>
-      {isOwner && (
-        <form class="row" onSubmit={add}>
-          <input class="grow" type="email" required placeholder="Collaborator's email" value={email} onInput={(e) => setEmail(e.currentTarget.value)} />
-          <select value={role} onChange={(e) => setRole(e.currentTarget.value)}>
-            <option value="editor">Can edit</option>
-            <option value="viewer">Can view</option>
-          </select>
-          <button class="btn primary">Share</button>
-        </form>
-      )}
-      <ul class="members">
-        <li>
-          <Avatar name={props.project.owner.name} />
-          <div class="grow">
-            <div>{props.project.owner.name}</div>
-            <div class="muted small">{props.project.owner.email}</div>
-          </div>
-          <span class="muted">Owner</span>
-        </li>
-        {(props.project.members ?? []).map((m) => (
-          <li key={m.id}>
-            <Avatar name={m.name} />
-            <div class="grow">
-              <div>{m.name}</div>
-              <div class="muted small">{m.email}</div>
-            </div>
-            {isOwner ? (
-              <>
-                <select value={m.role} onChange={async (e) => {
-                  await post(`/api/projects/${props.project.id}/members`, { email: m.email, role: e.currentTarget.value });
-                  props.onChange();
-                }}>
-                  <option value="editor">Can edit</option>
-                  <option value="viewer">Can view</option>
-                </select>
-                <button class="icon-btn danger" title="Remove" onClick={async () => {
-                  await del(`/api/projects/${props.project.id}/members/${m.id}`);
-                  props.onChange();
-                }}><Icon name="x" /></button>
-              </>
-            ) : (
-              <span class="muted">{m.role === 'editor' ? 'Can edit' : 'Can view'}</span>
-            )}
-          </li>
-        ))}
-      </ul>
     </Modal>
   );
 }

@@ -2,6 +2,7 @@ import { render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { get, PublicConfig, User } from './api';
 import { AuthPage } from './pages/Auth';
+import { afterLogin, JoinPage, rememberJoin } from './pages/Join';
 import { ProjectsPage } from './pages/Projects';
 import { SettingsPage } from './pages/Settings';
 import { AdminPage } from './pages/Admin';
@@ -47,11 +48,14 @@ function App() {
     refresh();
   }, []);
 
+  const join = hash.match(/^\/join\/([\w-]+)$/);
+  if (join && !user) rememberJoin(hash);
+
   if (user === undefined || !config) return <div class="splash"><div class="spinner" /></div>;
 
   if (!user || hash === '/login' || hash === '/register') {
     if (user && (hash === '/login' || hash === '/register')) {
-      location.hash = '#/';
+      location.hash = afterLogin();
       return null;
     }
     return <AuthPage config={config} mode={hash === '/register' || (config.firstUser && config.signup) ? 'register' : 'login'} onAuth={refresh} />;
@@ -61,6 +65,7 @@ function App() {
   if (pdf) return <DetachedPage key={pdf[1]} projectId={pdf[1]!} user={user} tab={pdf[2] ?? null} />;
   const m = hash.match(/^\/project\/([0-9a-f]+)/);
   if (m) return <EditorPage key={m[1]} projectId={m[1]!} user={user} reviewer={config.reviewer} />;
+  if (join) return <JoinPage key={join[1]} token={join[1]!} />;
   if (hash === '/settings') return <SettingsPage user={user} config={config} onLogout={() => setUser(null)} />;
   if (hash === '/admin' && user.is_admin) return <AdminPage user={user} config={config} />;
   return <ProjectsPage user={user} config={config} onLogout={() => setUser(null)} />;
