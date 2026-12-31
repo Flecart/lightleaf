@@ -92,6 +92,10 @@ src/config.rs    every LIGHTLEAF_* env var (keep README's table and .env.example
 src/state.rs     AppState: DB pool, locks, compile coalescing cache, limits, metrics
 src/collab.rs    WebSocket rooms, yrs docs, bounded outboxes, flusher
 src/compile.rs   LaTeX/Typst runs, log parsing, SyncTeX, coalescing + per-user limits
+src/compile_control.rs  stopping compiles (per-request tickets), compile options, cleaning the build dir
+src/outputs.rs   listing and downloading generated files (only what the listing returns is served)
+src/arxiv.rs     arXiv zip: staged copy, .bbl, check compile; src/texcomments.rs strips comments conservatively
+src/wordcount.rs word counts and goals; twin of frontend/src/editor/wordCount.ts, shared cases in e2e/fixtures
 src/markdown.rs  Markdown projects: pages → inert HTML with line markers, wiki links, backlinks, AI markup
 src/bibtex.rs    small BibTeX reader for Markdown citations (`<d-cite>`)
 src/files.rs     file tree, upload (quota), sandboxed file serving
