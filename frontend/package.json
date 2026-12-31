@@ -23,6 +23,7 @@
     "@lezer/highlight": "^1.2.5",
     "@replit/codemirror-emacs": "^6.1.0",
     "@replit/codemirror-vim": "^6.4.0",
+    "katex": "^0.19.6",
     "pdfjs-dist": "4.10.38",
     "preact": "^10.26.5",
     "y-codemirror.next": "^0.3.5",
