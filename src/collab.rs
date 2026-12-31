@@ -325,6 +325,44 @@ impl Room {
         self.broadcast_json(json!({ "type": "presence", "users": users }));
     }
 
+    /// Applies a changed role to a user's open connections. `None` (no access any more) stops
+    /// all traffic to and from them at once and disconnects them.
+    pub fn set_access(&self, user_id: i64, role: Option<Role>) {
+        let mut removed = Vec::new();
+        {
+            let mut inner = self.inner.lock().unwrap();
+            let ids: Vec<u64> = inner
+                .clients
+                .iter()
+                .filter(|(_, c)| c.user.id == user_id)
+                .map(|(id, _)| *id)
+                .collect();
+            for id in ids {
+                if let Some(role) = role {
+                    if let Some(c) = inner.clients.get_mut(&id) {
+                        c.can_write = role.can_write();
+                    }
+                } else {
+                    removed.extend(inner.clients.remove(&id).map(|c| (id, c.tx)));
+                }
+            }
+        }
+        if removed.is_empty() {
+            return;
+        }
+        for (id, tx) in removed {
+            self.remove_client(id);
+            tx.send(json_msg(json!({ "type": "access-removed" })));
+            tx.send(Message::Close(None));
+            // keep: ends the connection of a client that ignores the close message.
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                tx.kick.notify_one();
+            });
+        }
+        self.broadcast_presence();
+    }
+
     /// Takes the content of all dirty docs. Caller must hold the project lock and write them.
     fn take_dirty(&self) -> Vec<(String, String)> {
         let mut inner = self.inner.lock().unwrap();
@@ -763,6 +801,13 @@ async fn client_loop(
     tx.send(json_msg(
         json!({ "type": "hello", "clientId": cid, "role": role.as_str() }),
     ));
+    // keep: the role was read before this client was registered, so a change made in between has
+    // not reached it.
+    match state.role(&pid, user.id).await {
+        Ok(r) if r != role => room.set_access(user.id, Some(r)),
+        Err(e) if e.0 == axum::http::StatusCode::NOT_FOUND => room.set_access(user.id, None),
+        _ => {}
+    }
     room.broadcast_presence();
 
     let writer = tokio::spawn(async move {

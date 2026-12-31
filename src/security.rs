@@ -187,6 +187,8 @@ pub struct Limits {
     pub failed_per_account: RateLimiter,
     /// Compiles actually run (not coalesced) per user and minute.
     pub compiles_per_user: RateLimiter,
+    /// Invalid share-link tokens tried per user.
+    pub join_failures: RateLimiter,
     /// Compiles running or queued per user, capped at `max_user_compiles`.
     user_compiles: Mutex<HashMap<i64, usize>>,
     max_user_compiles: usize,
@@ -198,6 +200,7 @@ impl Limits {
             auth_per_ip: RateLimiter::new(30, Duration::from_secs(10 * 60)),
             failed_per_account: RateLimiter::new(10, Duration::from_secs(15 * 60)),
             compiles_per_user: RateLimiter::new(cfg.compiles_per_minute, Duration::from_secs(60)),
+            join_failures: RateLimiter::new(20, Duration::from_secs(10 * 60)),
             user_compiles: Mutex::new(HashMap::new()),
             max_user_compiles: cfg.compiles_per_user,
         }

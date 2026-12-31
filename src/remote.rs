@@ -231,6 +231,17 @@ async fn migrate_legacy_url(
     Ok(())
 }
 
+/// Strips a token that an older version left in `.git/config`, without keeping it. For ownership
+/// transfers (`share.rs`), where the token belongs to the former owner.
+pub(crate) async fn drop_url_credentials(dir: &FsPath) -> AppResult<()> {
+    if let Some(url) = remote_url(dir).await
+        && let (clean, Some(_)) = split_userinfo(&url)
+    {
+        git(dir, &["remote", "set-url", "origin", &clean]).await?;
+    }
+    Ok(())
+}
+
 /// Runs git against the remote with the stored credential, if any.
 async fn git_remote(dir: &FsPath, args: &[&str], cred: Option<&Credential>) -> AppResult<String> {
     let mut cmd = git_cmd(dir);
@@ -415,6 +426,9 @@ pub async fn set_remote(
     let dir = state.cfg.project_dir(&id);
     let lock = state.project_lock(&id);
     let _g = lock.lock().await;
+    // keep: ownership may have been transferred while waiting; a token must never be stored in, or
+    // redirected for, a project that now belongs to someone else.
+    state.require(&id, user.id, Role::Owner).await?;
     let url = req.url.trim();
     if url.is_empty() {
         let _ = git(&dir, &["remote", "remove", "origin"]).await;

@@ -29,6 +29,7 @@ mod reviewer;
 mod search;
 mod secrets;
 mod security;
+mod share;
 mod state;
 mod templates;
 mod texcomments;
@@ -168,6 +169,14 @@ async fn main() -> anyhow::Result<()> {
             patch(templates::update).delete(templates::remove),
         )
         .route("/templates/{id}/preview", get(templates::preview))
+        .route(
+            "/projects/{id}/share",
+            get(share::links).post(share::create_link),
+        )
+        .route("/projects/{id}/share/{role}", delete(share::delete_link))
+        .route("/projects/{id}/transfer", post(share::transfer))
+        .route("/join", post(share::join))
+        .route("/join/preview", post(share::preview))
         .route("/projects/import/git", post(remote::import_remote))
         .route(
             "/projects/{id}",
@@ -179,7 +188,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/projects/{id}/members", post(projects::add_member))
         .route(
             "/projects/{id}/members/{uid}",
-            delete(projects::remove_member),
+            delete(projects::remove_member).patch(share::set_role),
         )
         .route("/projects/{id}/chat", get(projects::chat_history))
         .route(

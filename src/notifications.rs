@@ -194,14 +194,6 @@ pub fn member_added(c: &Connection, project: &str, user: i64, by: i64) -> rusqli
     )
 }
 
-/// Tells open tabs that the project's members changed, and the person concerned to look again.
-pub fn member_changed(state: &SharedState, project: &str, user: i64) {
-    push(state, &[user]);
-    if let Some(room) = state.hub.get(project) {
-        room.broadcast_json(json!({ "type": "project" }));
-    }
-}
-
 /// Makes the open editor tabs of these users reload their notifications.
 pub fn push(state: &SharedState, users: &[i64]) {
     if !users.is_empty() {

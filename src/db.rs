@@ -164,6 +164,15 @@ CREATE TABLE IF NOT EXISTS project_tags (
     project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     PRIMARY KEY (tag_id, project_id)
 );
+-- Share links (share.rs): looked up by hash, shown to the owner from the sealed copy.
+CREATE TABLE IF NOT EXISTS share_links (
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    role       TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    sealed     BLOB NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (project_id, role)
+);
 -- Projects saved as templates (templates.rs); `files` is a JSON list of paths for the gallery.
 CREATE TABLE IF NOT EXISTS templates (
     id          TEXT PRIMARY KEY,

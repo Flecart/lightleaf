@@ -339,6 +339,7 @@ pub async fn remove(
                 )
             })
             .await?;
+        crate::share::access_changed(&state, &id, user.id, None);
         return Ok(Json(json!({ "ok": true, "left": true })));
     }
     state.hub.close_room(&id);
@@ -460,7 +461,8 @@ pub async fn add_member(
         )),
         Some(-1) => Err(AppError::bad("that user owns the project")),
         Some(uid) => {
-            crate::notifications::member_changed(&state, &id, uid);
+            crate::share::access_changed(&state, &id, uid, Some(role));
+            crate::notifications::push(&state, &[uid]);
             Ok(Json(json!({ "ok": true, "userId": uid })))
         }
     }
@@ -475,7 +477,7 @@ pub async fn remove_member(
         state.require(&id, user.id, Role::Owner).await?;
     }
     let pid = id.clone();
-    state
+    let removed = state
         .db(move |c| {
             let n = c.execute(
                 "DELETE FROM members WHERE project_id = ?1 AND user_id = ?2",
@@ -487,6 +489,9 @@ pub async fn remove_member(
             Ok(n)
         })
         .await?;
+    if removed > 0 {
+        crate::share::access_changed(&state, &id, uid, None);
+    }
     Ok(Json(json!({ "ok": true })))
 }
 
