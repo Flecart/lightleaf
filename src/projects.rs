@@ -16,66 +16,6 @@ use rusqlite::{OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-const LATEX_TEMPLATE: &str = r#"\documentclass{article}
-\usepackage[utf8]{inputenc}
-\usepackage{amsmath}
-\usepackage{graphicx}
-\usepackage{hyperref}
-
-\title{Untitled Document}
-\author{Your Name}
-\date{\today}
-
-\begin{document}
-\maketitle
-
-\begin{abstract}
-Write your abstract here.
-\end{abstract}
-
-\section{Introduction}
-Welcome to Lightleaf! Edit this file and press \textbf{Recompile} (Ctrl+S) to update the preview.
-
-\begin{equation}
-  e^{i\pi} + 1 = 0
-\end{equation}
-
-\end{document}
-"#;
-
-const TYPST_TEMPLATE: &str = r#"#set document(title: "Untitled Document")
-#set page(paper: "a4", numbering: "1")
-#set text(size: 11pt)
-#set heading(numbering: "1.")
-
-#align(center, text(17pt)[*Untitled Document*])
-#align(center)[Your Name]
-
-= Introduction
-Welcome to Lightleaf! Edit this file and press *Recompile* (Ctrl+S) to update the preview.
-
-$ e^(i pi) + 1 = 0 $
-"#;
-
-const MARKDOWN_INDEX: &str = r#"---
-title: My notes
----
-
-# My notes
-
-Welcome to Lightleaf! Every `.md` file in this project is a page. Link pages with
-`[[wiki links]]` such as [[hello-world]] or with ordinary links like [the first post](posts/hello-world.md).
-The preview lists the pages each page links to and the pages that link back to it.
-"#;
-
-const MARKDOWN_POST: &str = r#"# Hello, world
-
-This post is linked from [[index|the home page]], so the home page shows up under
-*Linked from* below.
-
-Double-click the preview to jump to the source, or press the → arrow to find the cursor in it.
-"#;
-
 pub const GITIGNORE: &str =
     "*.aux\n*.log\n*.out\n*.synctex.gz\n*.fdb_latexmk\n*.fls\n*.bbl\n*.blg\n*.toc\n";
 
@@ -178,31 +118,24 @@ pub async fn create(
     Json(req): Json<CreateReq>,
 ) -> AppResult<Json<Value>> {
     let name = clean_name(&req.name)?;
-    let (compiler, main, content) = match req.template.as_deref() {
-        Some("typst") => ("typst", "main.typ", TYPST_TEMPLATE),
-        Some("markdown") => ("markdown", "index.md", MARKDOWN_INDEX),
-        Some("blank") => (
-            crate::compile::default_latex_compiler(),
-            "main.tex",
-            "\\documentclass{article}\n\\begin{document}\n\n\\end{document}\n",
-        ),
-        _ => (
-            crate::compile::default_latex_compiler(),
-            "main.tex",
-            LATEX_TEMPLATE,
-        ),
-    };
-    let id = insert_project(&state, &user, &name, compiler, main).await?;
+    let template = crate::templates::resolve(&state, &user, req.template.as_deref()).await?;
+    let id = insert_project(&state, &user, &name, &template.compiler, &template.main).await?;
     let dir = state.cfg.project_dir(&id);
-    init_repo(&dir).await?;
-    tokio::fs::write(dir.join(main), content).await?;
-    if compiler == "markdown" {
-        tokio::fs::create_dir_all(dir.join("posts")).await?;
-        tokio::fs::write(dir.join("posts/hello-world.md"), MARKDOWN_POST).await?;
-    } else if compiler != "typst" {
-        tokio::fs::write(dir.join(".gitignore"), GITIGNORE).await?;
+    let written = async {
+        init_repo(&dir).await?;
+        template.write_to(&dir).await?;
+        commit_all(&dir, None, "Create project", Some(&user)).await?;
+        Ok::<_, AppError>(())
     }
-    commit_all(&dir, None, "Create project", Some(&user)).await?;
+    .await;
+    if let Err(e) = written {
+        let pid = id.clone();
+        state
+            .db(move |c| c.execute("DELETE FROM projects WHERE id = ?1", [pid]))
+            .await?;
+        let _ = tokio::fs::remove_dir_all(&dir).await;
+        return Err(e);
+    }
     Ok(Json(json!({ "id": id })))
 }
 

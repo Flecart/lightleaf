@@ -1,0 +1,97 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{pgfplots}
+\usepackage[hidelinks]{hyperref}
+\pgfplotsset{compat=1.17}
+
+% \qty-like helper: \val{9.81}{0.02}{m/s^2} prints a value with its uncertainty and unit.
+\newcommand{\val}[3]{\ensuremath{(#1 \pm #2)\,\mathrm{#3}}}
+
+\begin{document}
+
+\begin{center}
+  {\LARGE\bfseries Measuring $g$ with a Pendulum\par}
+  \vspace{0.6em}
+  \begin{tabular}{r@{\hspace{1em}}l}
+    \textbf{Author} & Your Name \\
+    \textbf{Lab partner} & Partner Name \\
+    \textbf{Experiment date} & \today \\
+    \textbf{Instructor} & Instructor Name \\
+  \end{tabular}
+\end{center}
+\vspace{0.5em}
+\hrule
+\vspace{1em}
+
+\section{Objective}
+Say what you measured and why. Here: the gravitational acceleration $g$, from the period of a simple pendulum.
+
+\section{Theory}
+For small angles, the period $T$ of a pendulum of length $L$ is
+\begin{equation}
+  T = 2\pi \sqrt{\frac{L}{g}} \quad\Longrightarrow\quad T^2 = \frac{4\pi^2}{g} \, L ,
+  \label{eq:period}
+\end{equation}
+so a plot of $T^2$ against $L$ is a straight line with slope $4\pi^2 / g$.
+
+\section{Setup and procedure}
+\begin{enumerate}
+  \item List the equipment, with the resolution of every instrument.
+  \item Describe the steps in the order in which you did them.
+  \item Time several swings and divide, to reduce the reaction-time error.
+\end{enumerate}
+
+\section{Data}
+The values in Table~\ref{tab:data} were generated from Equation~\eqref{eq:period} as an example. Replace them with your
+measurements.
+
+\begin{table}[ht]
+  \centering
+  \caption{Example data: pendulum length and period.}
+  \label{tab:data}
+  \begin{tabular}{ccc}
+    \toprule
+    $L$ (m) & $T$ (s) & $T^2$ (s$^2$) \\
+    \midrule
+    0.20 & 0.90 & 0.80 \\
+    0.40 & 1.27 & 1.61 \\
+    0.60 & 1.55 & 2.41 \\
+    0.80 & 1.79 & 3.22 \\
+    1.00 & 2.01 & 4.02 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[width=0.72\textwidth, height=6.5cm, xlabel={$L$ (m)}, ylabel={$T^2$ (s$^2$)},
+        grid=major, grid style={gray!25}, legend pos=north west, xmin=0, ymin=0]
+      \addplot[only marks, mark=*, blue!70!black] coordinates
+        {(0.2,0.80) (0.4,1.61) (0.6,2.41) (0.8,3.22) (1.0,4.02)};
+      \addplot[thick, red!70!black, domain=0:1.1] {4.024*x};
+      \legend{Data, Linear fit}
+    \end{axis}
+  \end{tikzpicture}
+  \caption{Squared period against length, with a linear fit.}
+  \label{fig:fit}
+\end{figure}
+
+\section{Analysis}
+The slope in Figure~\ref{fig:fit} is $4.02\,\mathrm{s^2/m}$, which gives $g = 4\pi^2 / 4.02 = 9.82\,\mathrm{m/s^2}$.
+State the result with its uncertainty, in the form \val{9.8}{0.1}{m/s^2}, and show how you propagated the errors.
+
+\section{Discussion}
+Compare the result with the accepted value. Which source of error matters most, and how could you reduce it?
+
+\section{Conclusion}
+One or two sentences: the result, and whether the objective was met.
+
+\end{document}

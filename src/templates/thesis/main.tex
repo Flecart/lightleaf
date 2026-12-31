@@ -1,0 +1,66 @@
+\documentclass[12pt,a4paper,oneside]{report}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[a4paper,left=3.2cm,right=2.6cm,top=2.8cm,bottom=2.8cm]{geometry}
+\usepackage{setspace}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage[numbers]{natbib}
+\usepackage[hidelinks]{hyperref}
+
+% Fill these in once; the title page uses them.
+\newcommand{\thesistitle}{The Title of the Thesis}
+\newcommand{\thesisauthor}{Your Name}
+\newcommand{\thesisdegree}{Master of Science}
+\newcommand{\thesisdepartment}{Department of Something}
+\newcommand{\thesisuniversity}{University of Somewhere}
+\newcommand{\thesissupervisor}{Prof.\ Supervisor Name}
+\newcommand{\thesisdate}{\today}
+
+\titleformat{\chapter}[display]
+  {\normalfont\bfseries}{\Large\chaptername\ \thechapter}{8pt}{\Huge}
+\titlespacing*{\chapter}{0pt}{10pt}{28pt}
+
+\setlength{\headheight}{15pt}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\nouppercase{\leftmark}}
+\fancyhead[R]{\small\thepage}
+
+\newtheorem{theorem}{Theorem}[chapter]
+
+\begin{document}
+
+\pagenumbering{roman}
+\include{frontmatter/titlepage}
+\include{frontmatter/abstract}
+
+\tableofcontents
+\listoffigures
+\listoftables
+\clearpage
+
+\pagenumbering{arabic}
+\onehalfspacing
+\include{chapters/introduction}
+\include{chapters/background}
+\include{chapters/method}
+\include{chapters/results}
+\include{chapters/conclusion}
+
+\appendix
+\renewcommand{\chaptername}{Appendix}
+\include{chapters/appendix}
+
+\singlespacing
+\bibliographystyle{plainnat}
+\bibliography{references}
+\addcontentsline{toc}{chapter}{\bibname}
+
+\end{document}

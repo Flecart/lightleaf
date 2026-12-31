@@ -1,0 +1,71 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm,headheight=15pt]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage[most]{tcolorbox}
+
+\newcommand{\course}{Course Name}
+\newcommand{\sheet}{Problem Set 1}
+\newcommand{\student}{Your Name}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\course}
+\chead{\sheet}
+\rhead{\student}
+\cfoot{\thepage}
+
+% \begin{problem}[Title]{points} ... \end{problem} numbers itself.
+\newcounter{problem}
+\newtcolorbox{problem}[2][]{%
+  enhanced, breakable, colback=blue!3, colframe=blue!45!black, boxrule=0.5pt, arc=2pt,
+  before title={\refstepcounter{problem}}, fonttitle=\bfseries,
+  title={Problem \theproblem\if\relax\detokenize{#1}\relax\else: #1\fi\hfill #2 points}}
+\newenvironment{solution}{\par\medskip\noindent\textbf{Solution.}\ }{\hfill$\square$\par\bigskip}
+
+\lstset{basicstyle=\ttfamily\small, keywordstyle=\color{blue!60!black}\bfseries, commentstyle=\color{green!40!black},
+  numbers=left, numberstyle=\tiny\color{gray}, frame=single, rulecolor=\color{black!20}, showstringspaces=false}
+
+\begin{document}
+
+\begin{problem}[Sums]{4}
+  \begin{enumerate}[label=(\alph*)]
+    \item Show that $\sum_{k=0}^{n} 2^k = 2^{n+1} - 1$ for every $n \ge 0$.
+    \item What does the sum converge to if $2$ is replaced by $q$ with $|q| < 1$?
+  \end{enumerate}
+\end{problem}
+
+\begin{solution}
+  \begin{enumerate}[label=(\alph*)]
+    \item By induction on $n$. For $n = 0$ both sides are $1$. If the claim holds for $n$, then
+      \begin{align*}
+        \sum_{k=0}^{n+1} 2^k &= \bigl(2^{n+1} - 1\bigr) + 2^{n+1} \\
+          &= 2^{n+2} - 1 .
+      \end{align*}
+    \item It converges to $\dfrac{1}{1-q}$.
+  \end{enumerate}
+\end{solution}
+
+\begin{problem}[Programming]{6}
+  Write a function that computes the $n$-th Fibonacci number in linear time.
+\end{problem}
+
+\begin{solution}
+  It is enough to remember the last two values:
+\begin{lstlisting}[language=Python]
+def fibonacci(n):
+    a, b = 0, 1
+    for _ in range(n):  # after i rounds, a is the i-th number
+        a, b = b, a + b
+    return a
+\end{lstlisting}
+\end{solution}
+
+\end{document}

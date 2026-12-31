@@ -1,0 +1,18 @@
+\chapter{Method}
+\label{ch:method}
+
+Describe the method in enough detail for someone else to repeat it. Figure~\ref{fig:overview} sketches the steps.
+
+\begin{figure}[ht]
+  \centering
+  \begin{tikzpicture}[stage/.style={draw, rounded corners, minimum width=3cm, minimum height=1.1cm, fill=gray!10}]
+    \node[stage] (a) at (0,0) {Collect};
+    \node[stage] (b) at (4.5,0) {Analyse};
+    \node[stage] (c) at (9,0) {Validate};
+    \draw[->, thick] (a) -- (b);
+    \draw[->, thick] (b) -- (c);
+    \draw[->, thick] (c.south) -- ++(0,-0.7) -| (b.south);
+  \end{tikzpicture}
+  \caption{Steps of the method.}
+  \label{fig:overview}
+\end{figure}

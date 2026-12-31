@@ -29,6 +29,7 @@ mod search;
 mod secrets;
 mod security;
 mod state;
+mod templates;
 mod texcomments;
 mod util;
 mod wordcount;
@@ -38,7 +39,7 @@ use axum::{
     extract::DefaultBodyLimit,
     http::{HeaderName, HeaderValue, header},
     middleware,
-    routing::{delete, get, post, put},
+    routing::{delete, get, patch, post, put},
 };
 use std::{net::SocketAddr, sync::Arc};
 use tower_http::{
@@ -153,6 +154,12 @@ async fn main() -> anyhow::Result<()> {
         )
         .route("/projects", get(projects::list).post(projects::create))
         .route("/projects/import", post(projects::import_zip))
+        .route("/templates", get(templates::list).post(templates::save))
+        .route(
+            "/templates/{id}",
+            patch(templates::update).delete(templates::remove),
+        )
+        .route("/templates/{id}/preview", get(templates::preview))
         .route("/projects/import/git", post(remote::import_remote))
         .route(
             "/projects/{id}",

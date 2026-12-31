@@ -1,0 +1,111 @@
+\documentclass[10pt,a4paper,twocolumn]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{mathptmx}
+\usepackage[top=2cm,bottom=2.2cm,left=1.8cm,right=1.8cm,columnsep=0.7cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usepackage[small,bf]{caption}
+\usepackage{titlesec}
+\usepackage[hidelinks]{hyperref}
+
+\titleformat{\section}{\normalfont\large\bfseries}{\thesection.}{0.5em}{}
+\titleformat{\subsection}{\normalfont\normalsize\bfseries}{\thesubsection.}{0.5em}{}
+\titlespacing*{\section}{0pt}{1.6ex plus 0.4ex}{0.8ex}
+\titlespacing*{\subsection}{0pt}{1.2ex plus 0.3ex}{0.6ex}
+
+\title{\bfseries A Compact Two-Column Conference Paper}
+\author{%
+  First Author \qquad Second Author \qquad Third Author\\[2pt]
+  \normalsize University of Somewhere\\
+  \normalsize\texttt{\{first,second,third\}@example.org}}
+\date{}
+
+\begin{document}
+
+\twocolumn[
+  \maketitle
+  \begin{center}
+    \begin{minipage}{0.86\textwidth}
+      \small\textbf{Abstract.}
+      The abstract spans both columns, which keeps the first page readable. Say what problem you study, what you
+      propose, and what you found. If a venue provides its own class file, upload it to the project and replace the
+      preamble of this document; the body can stay as it is.
+    \end{minipage}
+  \end{center}
+  \vspace{2.5em}
+]
+
+\section{Introduction}
+
+Two-column layouts have short lines, so keep sentences short and avoid wide formulas. Motivate the problem in the
+first paragraph and summarise the contributions in the last. Cite related work as usual~\cite{lamport1994latex}.
+
+\section{Approach}
+
+A formula that fits one column:
+\begin{equation}
+  p(y \mid x) = \frac{\exp\bigl(s(x, y)\bigr)}{\sum_{y'} \exp\bigl(s(x, y')\bigr)} .
+  \label{eq:softmax}
+\end{equation}
+Refer to it as Equation~\eqref{eq:softmax}.
+
+\subsection{Figures}
+
+Figure~\ref{fig:curve} occupies a single column. Use the \texttt{figure*} environment for one that spans the page.
+
+\begin{figure}[t]
+  \centering
+  \begin{tikzpicture}[x=0.75cm,y=2.4cm]
+    \draw[->] (0,0) -- (8.4,0) node[below left] {steps};
+    \draw[->] (0,0) -- (0,1.25) node[below right] {score};
+    \draw[thick, blue!70!black] plot[domain=0:8, samples=60] (\x, {1-exp(-0.6*\x)});
+    \draw[thick, dashed, red!70!black] plot[domain=0:8, samples=60] (\x, {0.8*(1-exp(-0.35*\x))});
+    \node[blue!70!black] at (6.6,1.09) {ours};
+    \node[red!70!black] at (6.6,0.62) {baseline};
+  \end{tikzpicture}
+  \caption{An illustrative curve drawn with TikZ (not real data).}
+  \label{fig:curve}
+\end{figure}
+
+\subsection{Tables}
+
+Table~\ref{tab:ablation} shows a layout for an ablation study. The entries are placeholders.
+
+\begin{table}[t]
+  \centering
+  \caption{Ablation study (placeholder values).}
+  \label{tab:ablation}
+  \small
+  \begin{tabular}{lcc}
+    \toprule
+    Variant & Precision & Recall \\
+    \midrule
+    Full model & 0.0 & 0.0 \\
+    Without component A & 0.0 & 0.0 \\
+    Without component B & 0.0 & 0.0 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Experiments}
+
+Describe data, baselines, metrics and hardware so that someone else can repeat the experiment. Report variation over
+several runs, not only the best one.
+
+\section{Related Work}
+
+Group earlier work by idea rather than by paper, and say how yours differs. Tools for writing papers have a long
+history~\cite{knuth1984literate}.
+
+\section{Conclusion}
+
+Summarise the finding, its limits and the next step.
+
+\bibliographystyle{plain}
+\bibliography{references}
+
+\end{document}

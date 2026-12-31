@@ -797,6 +797,7 @@ pub async fn admin_delete_user(
     if id == user.id {
         return Err(AppError::bad("you cannot delete yourself"));
     }
+    let template_dirs = crate::templates::dirs_of(&state, id).await?;
     let owned: Vec<String> = state
         .db(move |c| {
             let mut st = c.prepare("SELECT id FROM projects WHERE owner_id = ?1")?;
@@ -807,6 +808,9 @@ pub async fn admin_delete_user(
             Ok(v)
         })
         .await?;
+    for dir in template_dirs {
+        let _ = tokio::fs::remove_dir_all(dir).await;
+    }
     for pid in owned {
         state.hub.close_room(&pid);
         let _ = tokio::fs::remove_dir_all(state.cfg.project_dir(&pid)).await;

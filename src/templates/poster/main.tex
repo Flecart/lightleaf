@@ -1,0 +1,113 @@
+% The page is A3. A-series paper has a constant aspect ratio, so the PDF prints at A2, A1 or A0
+% without changes: 141 %, 200 % or 283 %.
+\documentclass[10pt]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\renewcommand{\familydefault}{\sfdefault}
+\usepackage[paperwidth=297mm,paperheight=420mm,margin=14mm]{geometry}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage{multicol}
+\usepackage[most]{tcolorbox}
+
+\definecolor{accent}{HTML}{0B4F6C}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\setlength{\columnsep}{9mm}
+\setlist{leftmargin=1.3em, itemsep=2pt}
+\pagestyle{empty}
+
+% \begin{posterbox}{Title} ... \end{posterbox}
+\newtcolorbox{posterbox}[1]{enhanced, colback=white, colframe=accent, coltitle=white,
+  fonttitle=\huge\bfseries, toptitle=1.5mm, bottomtitle=1.5mm, title={#1}, arc=2mm, boxrule=0.8pt, left=4mm, right=4mm, top=5mm, bottom=5mm,
+  before skip=0mm, after skip=9mm}
+
+\begin{document}
+
+\begin{tcolorbox}[colback=accent, colframe=accent, coltext=white, arc=3mm, top=7mm, bottom=7mm]
+  \centering
+  {\fontsize{40}{48}\selectfont\bfseries State the Main Result as the Title\par}
+  \vspace{4mm}
+  {\huge First Author, Second Author and Third Author\par}
+  \vspace{2mm}
+  {\LARGE University of Somewhere\par}
+\end{tcolorbox}
+
+\vspace{5mm}
+
+\LARGE
+\begin{multicols}{2}
+
+\begin{posterbox}{Why it matters}
+  People decide within seconds whether to stop. Say what the problem is and who has it, in words that a visitor from
+  another field understands.
+\end{posterbox}
+
+\begin{posterbox}{Approach}
+  \begin{itemize}
+    \item Use short points rather than paragraphs.
+    \item Give the picture more space than the text.
+    \item Leave the details for the conversation.
+  \end{itemize}
+  \[
+    E(\theta) = \sum_{i=1}^{n} \ell\bigl(f_\theta(x_i), y_i\bigr)
+  \]
+\end{posterbox}
+
+\begin{posterbox}{Setup}
+  \centering
+  \begin{tikzpicture}[box/.style={draw=accent, very thick, rounded corners, fill=accent!8, minimum width=30mm,
+      minimum height=20mm}]
+    \node[box] (a) at (0,0) {Input};
+    \node[box] (b) at (4.1,0) {Method};
+    \node[box] (c) at (8.2,0) {Output};
+    \draw[->, very thick, accent] (a) -- (b);
+    \draw[->, very thick, accent] (b) -- (c);
+  \end{tikzpicture}
+\end{posterbox}
+
+\columnbreak
+
+\begin{posterbox}{Main result}
+  \centering
+  \begin{tikzpicture}[x=1.35cm,y=7.5cm]
+    \draw[->, thick] (0,0) -- (8.6,0) node[below left] {effort};
+    \draw[->, thick] (0,0) -- (0,1.2) node[below right] {benefit};
+    \draw[line width=2pt, accent] plot[domain=0:8, samples=60] (\x, {1-exp(-0.55*\x)});
+  \end{tikzpicture}
+
+  \raggedright
+  An illustrative curve. Replace it with the figure you want people to remember.
+\end{posterbox}
+
+\begin{posterbox}{Numbers}
+  \centering
+  \begin{tabular}{lrr}
+    \toprule
+    Method & Metric A & Metric B \\
+    \midrule
+    Baseline & 0.0 & 0.0 \\
+    Ours & 0.0 & 0.0 \\
+    \bottomrule
+  \end{tabular}
+
+  \vspace{2mm}
+  {\large Placeholder values.}
+\end{posterbox}
+
+\begin{posterbox}{Take-home message}
+  \huge One sentence that a visitor can repeat to a colleague.
+\end{posterbox}
+
+\end{multicols}
+
+\vfill
+\begin{tcolorbox}[colback=accent!8, colframe=accent!8, arc=2mm]
+  \Large\textbf{Contact:} \texttt{first@example.org}\hfill\textbf{Paper and code:} \texttt{example.org/project}
+\end{tcolorbox}
+
+\end{document}

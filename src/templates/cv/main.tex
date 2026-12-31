@@ -1,0 +1,66 @@
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[scaled=0.92]{helvet}
+\renewcommand{\familydefault}{\sfdefault}
+\usepackage[margin=1.9cm]{geometry}
+\usepackage{xcolor}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{tabularx}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{accent}{HTML}{1B6B5A}
+\setlength{\parindent}{0pt}
+\pagestyle{empty}
+\setlist[itemize]{leftmargin=1.2em, topsep=2pt, itemsep=1pt, parsep=0pt, label=\textcolor{accent}{\textbullet}}
+\titleformat{\section}{\large\bfseries\color{accent}}{}{0pt}{}[{\color{accent}\titlerule[0.7pt]}]
+\titlespacing*{\section}{0pt}{12pt}{6pt}
+
+% \entry{role}{place}{dates}: a heading for one job, degree or project.
+\newcommand{\entry}[3]{%
+  \textbf{#1}\hfill{\small\color{black!60}#3}\\
+  {\color{black!75}\textit{#2}}\par}
+
+\begin{document}
+
+{\Huge\bfseries Your Name}\\[4pt]
+{\large\color{accent} The Role You Want}\\[6pt]
+{\small Sometown \quad\textbar\quad +00 000 000 000 \quad\textbar\quad
+  \href{mailto:you@example.org}{you@example.org} \quad\textbar\quad
+  \href{https://example.org}{example.org}}
+
+\section{Profile}
+Two sentences about what you do well and what you are looking for.
+
+\section{Experience}
+\entry{Job Title}{Company, City}{2022 -- present}
+\begin{itemize}
+  \item Start with a verb and end with the effect: what changed because of you?
+  \item Give a number where you have one.
+\end{itemize}
+
+\smallskip
+\entry{Earlier Job Title}{Another Company, City}{2019 -- 2022}
+\begin{itemize}
+  \item Keep older entries shorter than recent ones.
+\end{itemize}
+
+\section{Education}
+\entry{Degree, Subject}{University of Somewhere}{2016 -- 2019}
+Thesis: \emph{Title of the thesis}.
+
+\section{Publications}
+\begin{itemize}
+  \item \textbf{Your Name} and A.~Colleague. \emph{Title of the paper}. Journal or venue, year.
+\end{itemize}
+
+\section{Skills}
+\begin{tabularx}{\textwidth}{@{}>{\bfseries}l@{\hspace{1.5em}}X@{}}
+  Languages & English (fluent), another language (basic) \\
+  Tools & List the ones you would like to be asked about \\
+  Interests & Optional, but often a good start for a conversation \\
+\end{tabularx}
+
+\end{document}

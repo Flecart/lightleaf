@@ -143,6 +143,19 @@ CREATE TABLE IF NOT EXISTS history_seen (
     seen_at    INTEGER NOT NULL,
     PRIMARY KEY (project_id, user_id)
 );
+-- Projects saved as templates (templates.rs); `files` is a JSON list of paths for the gallery.
+CREATE TABLE IF NOT EXISTS templates (
+    id          TEXT PRIMARY KEY,
+    owner_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name        TEXT NOT NULL,
+    description TEXT NOT NULL,
+    compiler    TEXT NOT NULL,
+    main_file   TEXT NOT NULL,
+    files       TEXT NOT NULL,
+    shared      INTEGER NOT NULL DEFAULT 0,
+    created_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS templates_owner ON templates(owner_id);
 CREATE INDEX IF NOT EXISTS chat_project ON chat(project_id, id);
 CREATE INDEX IF NOT EXISTS members_user ON members(user_id);
 CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);

@@ -1,0 +1,120 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[colorlinks,allcolors=blue!50!black]{hyperref}
+
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\theoremstyle{definition}
+\newtheorem{definition}[theorem]{Definition}
+
+\title{A Clear and Specific Title}
+\author{%
+  First Author\thanks{Corresponding author: \texttt{first@example.org}}\\
+  \small Department, University
+  \and
+  Second Author\\
+  \small Research Institute}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+State the problem, say why it matters, describe what you did, and give the main result with a number. Four to six
+sentences are usually enough, and a reader should be able to decide from them whether to continue.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:introduction}
+
+Open with the question the paper answers. Explain what was known before, what was missing, and how this work closes
+the gap. Cite the work you build on, for example the original description of literate
+programming~\cite{knuth1984literate}, or several sources at once~\cite{knuth1984literate,lamport1994latex}.
+
+Our contributions are:
+\begin{itemize}
+  \item a method for the problem described above (Section~\ref{sec:method});
+  \item an evaluation that shows where it helps and where it does not (Section~\ref{sec:results}).
+\end{itemize}
+
+\section{Method}
+\label{sec:method}
+
+Introduce notation before you use it. Given observations $(x_i, y_i)$ for $i = 1, \dots, n$, we choose the parameters
+that minimise the regularised squared error
+\begin{equation}
+  \label{eq:objective}
+  \hat{\theta} = \arg\min_{\theta} \; \frac{1}{n} \sum_{i=1}^{n} \bigl( y_i - f_\theta(x_i) \bigr)^2
+    + \lambda \lVert \theta \rVert_2^2 .
+\end{equation}
+
+\begin{definition}
+  A model $f_\theta$ is \emph{linear} if $f_\theta(x) = \theta^\top x$ for every input $x$.
+\end{definition}
+
+\begin{theorem}
+  \label{thm:unique}
+  For a linear model and $\lambda > 0$, the minimiser of \eqref{eq:objective} is unique.
+\end{theorem}
+
+\begin{proof}
+  The first term is convex in $\theta$ and the second is strictly convex, so their sum is strictly convex and has at
+  most one minimiser. It also grows without bound as $\lVert \theta \rVert_2 \to \infty$, so a minimiser exists.
+\end{proof}
+
+Figure~\ref{fig:pipeline} gives an overview of the approach.
+
+\begin{figure}[t]
+  \centering
+  \begin{tikzpicture}[
+      box/.style={draw, rounded corners, minimum width=2.6cm, minimum height=1cm, fill=blue!6},
+      every edge/.style={draw, ->, thick}]
+    \node[box] (data) at (0,0) {Data};
+    \node[box] (model) at (4.2,0) {Model};
+    \node[box] (result) at (8.4,0) {Evaluation};
+    \path (data) edge (model) (model) edge (result);
+  \end{tikzpicture}
+  \caption{Overview of the approach. Replace this drawing with \texttt{\textbackslash includegraphics} or drag an
+    image into the editor.}
+  \label{fig:pipeline}
+\end{figure}
+
+\section{Results}
+\label{sec:results}
+
+Tell the reader what to look at before they look. In Table~\ref{tab:results}, the numbers are placeholders.
+
+\begin{table}[t]
+  \centering
+  \caption{Error on the test set (placeholder values; lower is better).}
+  \label{tab:results}
+  \begin{tabular}{lrr}
+    \toprule
+    Method & Dataset A & Dataset B \\
+    \midrule
+    Baseline & 0.00 & 0.00 \\
+    Ours & 0.00 & 0.00 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Conclusion}
+
+Repeat the answer to the question from Section~\ref{sec:introduction}, name the main limitation, and say what follows
+from the result.
+
+\paragraph{Acknowledgements.} Thank the people and funders who supported the work.
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\end{document}

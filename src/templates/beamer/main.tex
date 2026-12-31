@@ -1,0 +1,99 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{booktabs}
+\usepackage{tikz}
+
+% A plain look: one accent colour, no navigation symbols, page numbers at the bottom.
+\definecolor{accent}{HTML}{1F5FA8}
+\usetheme{default}
+\usecolortheme[named=accent]{structure}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{itemize items}[circle]
+\setbeamerfont{frametitle}{size=\Large,series=\bfseries}
+\setbeamerfont{title}{size=\huge,series=\bfseries}
+\setbeamertemplate{footline}{%
+  \hfill\usebeamercolor[fg]{structure}\footnotesize\insertframenumber\,/\,\inserttotalframenumber\hspace*{1em}\vspace{0.8em}}
+\AtBeginSection{%
+  \begin{frame}[plain]
+    \vfill
+    {\usebeamerfont{title}\usebeamercolor[fg]{structure}\insertsection\par}
+    \vfill
+  \end{frame}}
+
+\title{Title of the Talk}
+\subtitle{One sentence that says what it is about}
+\author{Your Name}
+\institute{University of Somewhere}
+\date{\today}
+
+\begin{document}
+
+\begin{frame}[plain]
+  \titlepage
+\end{frame}
+
+\begin{frame}{The one thing to remember}
+  Put the main message on the second slide, before any background.
+  \begin{itemize}
+    \item<1-> Keep one idea per slide.
+    \item<2-> Reveal points with \texttt{<2->} when the order matters.
+    \item<3-> Prefer a picture to a paragraph.
+  \end{itemize}
+\end{frame}
+
+\section{How it works}
+
+\begin{frame}{Text next to a figure}
+  \begin{columns}[c]
+    \begin{column}{0.46\textwidth}
+      \begin{block}{Idea}
+        Describe the picture on the right in one or two sentences.
+      \end{block}
+      \begin{alertblock}{Caveat}
+        Say openly where it does not work.
+      \end{alertblock}
+    \end{column}
+    \begin{column}{0.5\textwidth}
+      \centering
+      \begin{tikzpicture}[every node/.style={circle, draw=accent, thick, fill=accent!10, minimum size=1.1cm}]
+        \node (a) at (0,0) {A};
+        \node (b) at (2.4,1.2) {B};
+        \node (c) at (2.4,-1.2) {C};
+        \node (d) at (4.8,0) {D};
+        \foreach \x/\y in {a/b, a/c, b/d, c/d} \draw[->, thick, accent] (\x) -- (\y);
+      \end{tikzpicture}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Results}
+  \centering
+  \begin{tabular}{lrr}
+    \toprule
+    Method & Time & Quality \\
+    \midrule
+    Before & 0.0 & 0.0 \\
+    After & 0.0 & 0.0 \\
+    \bottomrule
+  \end{tabular}
+
+  \bigskip
+  {\small Placeholder values: replace them with yours.}
+\end{frame}
+
+\section{What comes next}
+
+\begin{frame}{Summary}
+  \begin{enumerate}
+    \item Repeat the main message.
+    \item Name the most important result.
+    \item Say what you would like from the audience.
+  \end{enumerate}
+  \vfill
+  \centering\usebeamercolor[fg]{structure}\large Questions? \texttt{you@example.org}
+\end{frame}
+
+\end{document}

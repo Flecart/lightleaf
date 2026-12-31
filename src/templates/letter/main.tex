@@ -1,0 +1,59 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=2.7cm]{geometry}
+\usepackage{parskip}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+
+% --- Sender -------------------------------------------------------------------
+\newcommand{\sendername}{Your Name}
+\newcommand{\senderaddress}{12 Example Street\\ 1234 Sometown}
+\newcommand{\sendercontact}{+00 000 000 000 \quad \texttt{you@example.org}}
+
+\pagestyle{empty}
+
+\begin{document}
+
+{\Large\bfseries\sendername}\hfill
+\begin{tabular}[t]{@{}r@{}}\small\color{black!65}
+  \begin{tabular}[t]{@{}r@{}}\senderaddress\end{tabular}
+\end{tabular}
+
+{\small\color{black!65}\sendercontact}
+
+\vspace{-0.4em}\rule{\textwidth}{0.6pt}
+
+\vspace{1.2cm}
+
+Recipient Name\\
+Organisation\\
+34 Sample Avenue\\
+5678 Othertown
+
+\vspace{0.4cm}
+\hfill Sometown, \today
+
+\vspace{0.4cm}
+\textbf{Subject: what this letter is about}
+
+Dear Recipient,
+
+say in the first sentence why you are writing. The reader should not have to search for it.
+
+Use the second paragraph for the details they need: dates, amounts, reference numbers. Keep each paragraph to one
+point.
+
+End with what you would like to happen next, and by when.
+
+Yours sincerely,
+
+\vspace{1.4cm}
+\sendername
+
+\vfill
+{\small\textbf{Enclosures:} list of enclosed documents}
+
+\end{document}
