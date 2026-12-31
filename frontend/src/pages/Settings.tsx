@@ -2,6 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { del, get, post, PublicConfig, timeAgo, User } from '../api';
 import { Icon, toast, TopBar } from '../ui';
 import { UserMenu } from './UserMenu';
+import { EditorSettingsCard } from './EditorSettings';
 import { LatexSuiteCard } from './LatexSuiteSettings';
 import { ReviewMarkupCard } from './ReviewMarkupSettings';
 
@@ -126,6 +127,8 @@ export function SettingsPage(props: { user: User; config: PublicConfig; onLogout
             ))}
           </div>
         </section>
+
+        <EditorSettingsCard />
 
         <LatexSuiteCard />
 
