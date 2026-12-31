@@ -22,6 +22,7 @@ import { StatusBar } from './StatusBar';
 import { HistoryView, SinceBanner } from './history/HistoryEntry';
 import { HistoryTarget } from './history/model';
 import { BlameHost } from './history/blame';
+import { SaveTemplateModal } from '../pages/dashboard/Templates';
 import { ReviewEntry } from '../review/ReviewEntry';
 import { CommentsButton, CommentsPanel } from '../comments/CommentsPanel';
 import { CommentStore } from '../comments/store';
@@ -93,7 +94,7 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
   const blameHost = useMemo(() => new BlameHost(pid, (sha, path) => openHistory({ sha, path })), [pid]);
   const [chatOpen, setChatOpen] = useState(false);
   const [comments, setComments] = useState<CommentStore | null>(null);
-  const [modal, setModal] = useState<null | 'git' | 'share' | 'menu' | 'wordcount' | 'arxiv' | 'outputs'>(null);
+  const [modal, setModal] = useState<null | 'git' | 'share' | 'menu' | 'wordcount' | 'arxiv' | 'outputs' | 'template'>(null);
   const [prompt, setPrompt] = useState<PromptState | null>(null);
   const [outlineItems, setOutline] = useState<OutlineItem[]>([]);
   const [cursorLine, setCursorLine] = useState(1);
@@ -874,6 +875,7 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
       {modal === 'wordcount' && (
         <WordCountDialog projectId={pid} focus={openPath} canWrite={canWrite} onJump={jumpTo} onClose={() => setModal(null)} onGoal={() => setGoalSaved(goalSaved + 1)} />
       )}
+      {modal === 'template' && <SaveTemplateModal projectId={pid} projectName={project.name} onClose={() => setModal(null)} />}
       {modal === 'menu' && (
         <div class="drawer-backdrop" onClick={(e) => e.target === e.currentTarget && setModal(null)}>
           <aside class="drawer">
@@ -892,6 +894,7 @@ export function EditorPage(props: { projectId: string; user: User; reviewer?: bo
                 const r = await post<{ id: string }>(`/api/projects/${pid}/copy`, {});
                 location.hash = `#/project/${r.id}`;
               }}><Icon name="copy" /> Copy project</button>
+              <button class="btn" onClick={() => setModal('template')}><Icon name="layout" /> Save as template</button>
               {project.role === 'owner' && (
                 <button class="btn" onClick={() => setPrompt({
                   title: 'Rename project', value: project.name, action: 'Rename',

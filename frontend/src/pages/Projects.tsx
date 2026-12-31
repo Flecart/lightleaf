@@ -1,4 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
+import { api, del, get, patch, post, PublicConfig, User } from '../api';
+import { Icon, Modal, toast, TopBar } from '../ui';
+import { ImportGitModal, UploadModal } from './dashboard/Import';
+import { DashProject, kindOf, loadSort, organize, OrganizeChange, plural, saveSort, Sort, Tag, TAG_COLORS, View, visible } from './dashboard/model';
+import { ProjectTable, RowActions } from './dashboard/ProjectTable';
+import { Sidebar, viewTitle } from './dashboard/Sidebar';
+import { TagAssign, TagEditor } from './dashboard/Tags';
+import { SaveTemplateModal, TemplateGallery } from './dashboard/Templates';
+import { UserMenu } from './UserMenu';
+import './dashboard/dashboard.css';
 
 interface ImportResult {
   id: string;
@@ -9,36 +19,84 @@ interface ImportResult {
   files: number;
   skipped: number;
 }
-import { api, del, get, post, Project, PublicConfig, timeAgo, User } from '../api';
-import { Icon, Modal, toast, TopBar } from '../ui';
-import { UserMenu } from './UserMenu';
 
-type Filter = 'all' | 'mine' | 'shared';
+type Dialog =
+  | { kind: 'gallery' | 'upload' | 'git' }
+  | { kind: 'quick'; template: string }
+  | { kind: 'tag'; tag: Tag | null }
+  | { kind: 'assign'; ids: string[] }
+  | { kind: 'rename' | 'template'; project: DashProject }
+  | { kind: 'destroy'; projects: DashProject[] };
+
+const EMPTY: Partial<Record<View & string, string>> = {
+  shared: 'Nobody has shared a project with you yet.',
+  archived: 'Nothing is archived. Archive projects you are done with to keep the list short.',
+  trash: 'The trash is empty.',
+};
 
 export function ProjectsPage(props: { user: User; config: PublicConfig; onLogout: () => void }) {
-  const [projects, setProjects] = useState<Project[] | null>(null);
-  const [filter, setFilter] = useState<Filter>('all');
+  const [projects, setProjects] = useState<DashProject[] | null>(null);
+  const [tags, setTags] = useState<Tag[]>([]);
+  const [view, setView] = useState<View>('all');
   const [query, setQuery] = useState('');
+  const [sort, setSort] = useState<Sort>(loadSort);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [newOpen, setNewOpen] = useState(false);
-  const [creating, setCreating] = useState<null | 'latex' | 'typst' | 'blank' | 'markdown'>(null);
+  const [dialog, setDialog] = useState<Dialog | null>(null);
   const [importing, setImporting] = useState(false);
-  const [uploadOpen, setUploadOpen] = useState(false);
-  const [gitOpen, setGitOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
 
-  const load = () => get<Project[]>('/api/projects').then(setProjects);
+  const load = () =>
+    Promise.all([get<DashProject[]>('/api/projects'), get<Tag[]>('/api/tags')])
+      .then(([p, t]) => {
+        setProjects(p);
+        setTags(t);
+      })
+      .catch((e) => toast(e.message, 'error'));
   useEffect(() => {
     load();
   }, []);
 
-  const shown = useMemo(() => {
-    const q = query.toLowerCase();
-    return (projects ?? []).filter(
-      (p) =>
-        (filter === 'all' || (filter === 'mine' ? p.role === 'owner' : p.role !== 'owner')) &&
-        (!q || p.name.toLowerCase().includes(q) || p.owner.name.toLowerCase().includes(q)),
-    );
-  }, [projects, filter, query]);
+  const tagMap = useMemo(() => new Map(tags.map((t) => [t.id, t])), [tags]);
+  const shown = useMemo(() => visible(projects ?? [], view, query, sort, tagMap), [projects, view, query, sort, tagMap]);
+  // Only rows on screen count as selected, so a bulk action never touches something hidden by a filter.
+  const chosen = shown.filter((p) => selected.has(p.id));
+
+  const show = (v: View) => {
+    setView(v);
+    setSelected(new Set());
+  };
+
+  const change = async (ps: DashProject[], c: OrganizeChange, done?: string) => {
+    try {
+      await organize(ps.map((p) => p.id), c);
+      if (done) toast(done, 'success');
+      setSelected(new Set());
+    } catch (e: any) {
+      toast(e.message, 'error');
+    }
+    await load();
+  };
+  const what = (ps: DashProject[]) => (ps.length === 1 ? `“${ps[0]!.name}”` : plural(ps.length, 'project'));
+
+  const actions: RowActions = {
+    copy: async (p) => {
+      try {
+        await post(`/api/projects/${p.id}/copy`, {});
+        toast('Project copied', 'success');
+      } catch (e: any) {
+        toast(e.message, 'error');
+      }
+      load();
+    },
+    pin: (p) => change([p], { pinned: !p.pinned }),
+    archive: (ps, on) => change(ps, { archived: on }, on ? `Archived ${what(ps)}` : `Moved ${what(ps)} out of the archive`),
+    trash: (ps, on) => change(ps, { trashed: on }, on ? `Moved ${what(ps)} to the trash` : `Restored ${what(ps)}`),
+    destroy: (ps) => setDialog({ kind: 'destroy', projects: ps }),
+    tag: (ps) => setDialog({ kind: 'assign', ids: ps.map((p) => p.id) }),
+    rename: (p) => setDialog({ kind: 'rename', project: p }),
+    template: (p) => setDialog({ kind: 'template', project: p }),
+  };
 
   const importZip = async (f: File) => {
     if (!/\.zip$/i.test(f.name)) {
@@ -61,22 +119,8 @@ export function ProjectsPage(props: { user: User; config: PublicConfig; onLogout
       toast(e.message, 'error');
     } finally {
       setImporting(false);
-      setUploadOpen(false);
+      setDialog(null);
     }
-  };
-
-  const remove = async (p: Project) => {
-    const owner = p.role === 'owner';
-    if (!confirm(owner ? `Delete “${p.name}” permanently? This cannot be undone.` : `Leave “${p.name}”?`)) return;
-    await del(`/api/projects/${p.id}`);
-    load();
-  };
-
-  const copy = async (p: Project) => {
-    const r = await post<{ id: string }>(`/api/projects/${p.id}/copy`, {});
-    toast('Project copied', 'success');
-    load();
-    return r;
   };
 
   const onDrop = (e: DragEvent) => {
@@ -85,6 +129,14 @@ export function ProjectsPage(props: { user: User; config: PublicConfig; onLogout
     const f = e.dataTransfer?.files[0];
     if (f) importZip(f);
   };
+
+  const close = () => setDialog(null);
+  const open = (d: Dialog) => {
+    setDialog(d);
+    setNewOpen(false);
+  };
+  const nextColor = TAG_COLORS.find((c) => !tags.some((t) => t.color === c)) ?? TAG_COLORS[tags.length % TAG_COLORS.length]!;
+  const inTrash = view === 'trash';
 
   return (
     <div
@@ -109,95 +161,128 @@ export function ProjectsPage(props: { user: User; config: PublicConfig; onLogout
             </button>
             {newOpen && (
               <div class="menu" onMouseLeave={() => setNewOpen(false)}>
-                <button onClick={() => { setCreating('latex'); setNewOpen(false); }}>Example LaTeX project</button>
-                <button onClick={() => { setCreating('blank'); setNewOpen(false); }}>Blank LaTeX project</button>
-                <button onClick={() => { setCreating('typst'); setNewOpen(false); }}>Typst project</button>
-                <button onClick={() => { setCreating('markdown'); setNewOpen(false); }}>Markdown project</button>
+                <button onClick={() => open({ kind: 'gallery' })}><Icon name="layout" /> New from template</button>
                 <hr />
-                <button onClick={() => { setUploadOpen(true); setNewOpen(false); }}>Upload project (.zip)</button>
-                <button onClick={() => { setGitOpen(true); setNewOpen(false); }}>Import from Overleaf / git</button>
+                <button onClick={() => open({ kind: 'quick', template: 'blank' })}><Icon name="file-plus" /> Blank LaTeX project</button>
+                <button onClick={() => open({ kind: 'quick', template: 'typst' })}><Icon name="file-plus" /> Typst project</button>
+                <button onClick={() => open({ kind: 'quick', template: 'markdown' })}><Icon name="file-plus" /> Markdown project</button>
+                <hr />
+                <button onClick={() => open({ kind: 'upload' })}><Icon name="upload" /> Upload project (.zip)</button>
+                <button onClick={() => open({ kind: 'git' })}><Icon name="git" /> Import from Overleaf / git</button>
               </div>
             )}
           </div>
-          <nav class="dash-filters">
-            {(['all', 'mine', 'shared'] as Filter[]).map((f) => (
-              <button class={filter === f ? 'active' : ''} onClick={() => setFilter(f)}>
-                {f === 'all' ? 'All projects' : f === 'mine' ? 'Your projects' : 'Shared with you'}
-              </button>
-            ))}
-          </nav>
+          <Sidebar
+            projects={projects ?? []}
+            tags={tags}
+            view={view}
+            onView={show}
+            onNewTag={() => open({ kind: 'tag', tag: null })}
+            onEditTag={(tag) => open({ kind: 'tag', tag })}
+          />
           <div class="dash-foot muted">
             Self-hosted · open source
           </div>
         </aside>
         <main class="dash-main">
           <div class="dash-head">
-            <h1>{filter === 'all' ? 'All projects' : filter === 'mine' ? 'Your projects' : 'Shared with you'}</h1>
+            <h1>{viewTitle(view, tagMap)}</h1>
             <div class="search">
               <Icon name="search" />
-              <input placeholder="Search in your projects…" value={query} onInput={(e) => setQuery(e.currentTarget.value)} />
+              <input placeholder="Search by title, owner or tag…" aria-label="Search projects" value={query} onInput={(e) => setQuery(e.currentTarget.value)} />
             </div>
           </div>
           {importing && <div class="alert">Importing archive…</div>}
+          {inTrash && shown.length > 0 && (
+            <p class="muted small">Only you see these projects in the trash, and they stay here until you restore or delete them.</p>
+          )}
+          {chosen.length > 0 && (
+            <div class="bulk-bar" role="toolbar" aria-label="Selected projects">
+              <strong>{chosen.length} selected</strong>
+              {inTrash ? (
+                <>
+                  <button class="btn small" onClick={() => actions.trash(chosen, false)}><Icon name="restore" size={14} /> Restore</button>
+                  <button class="btn small danger" onClick={() => actions.destroy(chosen)}><Icon name="trash" size={14} /> Delete forever</button>
+                </>
+              ) : (
+                <>
+                  <button class="btn small" onClick={() => actions.tag(chosen)}><Icon name="tag" size={14} /> Tags</button>
+                  <a class="btn small" href={`/api/projects/download?ids=${chosen.map((p) => p.id).join(',')}`}><Icon name="download" size={14} /> Download</a>
+                  {chosen.every((p) => p.archived) ? (
+                    <button class="btn small" onClick={() => actions.archive(chosen, false)}><Icon name="restore" size={14} /> Unarchive</button>
+                  ) : (
+                    <button class="btn small" onClick={() => actions.archive(chosen, true)}><Icon name="box-archive" size={14} /> Archive</button>
+                  )}
+                  <button class="btn small danger" onClick={() => actions.trash(chosen, true)}><Icon name="trash" size={14} /> Trash</button>
+                </>
+              )}
+              <span class="spacer" />
+              <button class="link" onClick={() => setSelected(new Set())}>Clear</button>
+            </div>
+          )}
           {projects === null ? (
             <div class="center pad"><span class="spinner" /></div>
           ) : shown.length === 0 ? (
             <div class="empty">
-              <p>{projects.length === 0 ? 'You have no projects yet.' : 'No projects match.'}</p>
-              {projects.length === 0 && (
-                <button class="btn primary" onClick={() => setCreating('latex')}>Create your first project</button>
+              {projects.length === 0 ? (
+                <>
+                  <p>You have no projects yet.</p>
+                  <button class="btn primary" onClick={() => open({ kind: 'gallery' })}>Create your first project</button>
+                </>
+              ) : (
+                <p>{(!query && typeof view === 'string' && EMPTY[view]) || 'No projects match.'}</p>
               )}
             </div>
           ) : (
-            <table class="project-table">
-              <thead>
-                <tr>
-                  <th>Title</th>
-                  <th>Owner</th>
-                  <th>Last modified</th>
-                  <th class="right">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {shown.map((p) => (
-                  <tr key={p.id}>
-                    <td>
-                      <a class="project-link" href={`#/project/${p.id}`}>{p.name}</a>
-                      <span class={`badge ${KIND[p.compiler]?.[0] ?? 'tex'}`}>{KIND[p.compiler]?.[1] ?? 'LaTeX'}</span>
-                    </td>
-                    <td class="muted">{p.role === 'owner' ? 'You' : p.owner.name}</td>
-                    <td class="muted">{timeAgo(p.updatedAt)}</td>
-                    <td class="right actions">
-                      <button class="icon-btn" title="Copy" onClick={() => copy(p)}><Icon name="copy" /></button>
-                      <a class="icon-btn" title="Download source (.zip, Overleaf-compatible)" href={`/api/projects/${p.id}/download`}><Icon name="download" /></a>
-                      <button class="icon-btn danger" title={p.role === 'owner' ? 'Delete' : 'Leave'} onClick={() => remove(p)}><Icon name="trash" /></button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <ProjectTable
+              projects={shown}
+              view={view}
+              tags={tagMap}
+              sort={sort}
+              onSort={(s) => { setSort(s); saveSort(s); }}
+              selected={selected}
+              onSelect={setSelected}
+              onTag={(id) => show({ tag: id })}
+              actions={actions}
+            />
           )}
         </main>
       </div>
-      {uploadOpen && <UploadModal busy={importing} onFile={importZip} onClose={() => setUploadOpen(false)} />}
       {dragging && <div class="drop-overlay">Drop a .zip to import it as a new project</div>}
-      {gitOpen && <ImportGitModal onClose={() => setGitOpen(false)} />}
-      {creating && <NewProjectModal template={creating} onClose={() => setCreating(null)} />}
+      {dialog?.kind === 'gallery' && <TemplateGallery onClose={close} />}
+      {dialog?.kind === 'quick' && <QuickProjectModal template={dialog.template} onClose={close} />}
+      {dialog?.kind === 'upload' && <UploadModal busy={importing} onFile={importZip} onClose={close} />}
+      {dialog?.kind === 'git' && <ImportGitModal onClose={close} />}
+      {dialog?.kind === 'tag' && (
+        <TagEditor
+          tag={dialog.tag}
+          suggested={nextColor}
+          onClose={close}
+          onSaved={(id) => {
+            if (id === null) show('all');
+            load();
+          }}
+        />
+      )}
+      {dialog?.kind === 'assign' && (
+        <TagAssign projects={(projects ?? []).filter((p) => dialog.ids.includes(p.id))} tags={tags} nextColor={nextColor} onClose={close} onChanged={load} />
+      )}
+      {dialog?.kind === 'template' && <SaveTemplateModal projectId={dialog.project.id} projectName={dialog.project.name} onClose={close} />}
+      {dialog?.kind === 'rename' && <RenameModal project={dialog.project} onClose={close} onDone={load} />}
+      {dialog?.kind === 'destroy' && <DestroyModal projects={dialog.projects} userId={props.user.id} onClose={close} onDone={() => { setSelected(new Set()); load(); }} />}
     </div>
   );
 }
 
-/** Badge class and label per compiler; anything else is LaTeX. */
-const KIND: Record<string, [string, string]> = { typst: ['typst', 'Typst'], markdown: ['md', 'Markdown'] };
-
-function NewProjectModal(props: { template: string; onClose: () => void }) {
+/** Asks only for a name, for the starting points listed in the menu itself. */
+function QuickProjectModal(props: { template: string; onClose: () => void }) {
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const submit = async (e: Event) => {
     e.preventDefault();
     setBusy(true);
     try {
-      const r = await post<{ id: string }>('/api/projects', { name: name || 'Untitled', template: props.template });
+      const r = await post<{ id: string }>('/api/projects', { name: name.trim() || 'Untitled', template: props.template });
       location.hash = `#/project/${r.id}`;
     } catch (err: any) {
       toast(err.message, 'error');
@@ -205,9 +290,9 @@ function NewProjectModal(props: { template: string; onClose: () => void }) {
     }
   };
   return (
-    <Modal title={`New ${KIND[props.template]?.[1] ?? 'LaTeX'} project`} onClose={props.onClose}>
+    <Modal title={`New ${kindOf(props.template)[1]} project`} onClose={props.onClose}>
       <form onSubmit={submit} class="stack">
-        <input autoFocus placeholder="Project name" value={name} onInput={(e) => setName(e.currentTarget.value)} />
+        <input autoFocus maxLength={150} placeholder="Project name" value={name} onInput={(e) => setName(e.currentTarget.value)} />
         <div class="row end">
           <button type="button" class="btn" onClick={props.onClose}>Cancel</button>
           <button class="btn primary" disabled={busy}>Create</button>
@@ -217,83 +302,77 @@ function NewProjectModal(props: { template: string; onClose: () => void }) {
   );
 }
 
-function UploadModal(props: { busy: boolean; onFile: (f: File) => void; onClose: () => void }) {
-  const input = useRef<HTMLInputElement>(null);
-  const [over, setOver] = useState(false);
+function RenameModal(props: { project: DashProject; onClose: () => void; onDone: () => void }) {
+  const [name, setName] = useState(props.project.name);
+  const submit = async (e: Event) => {
+    e.preventDefault();
+    try {
+      await patch(`/api/projects/${props.project.id}`, { name });
+      props.onDone();
+      props.onClose();
+    } catch (err: any) {
+      toast(err.message, 'error');
+    }
+  };
   return (
-    <Modal title="Upload project" onClose={props.onClose}>
-      <div
-        class={`dropzone ${over ? 'over' : ''}`}
-        onClick={() => input.current?.click()}
-        onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); setOver(true); }}
-        onDragLeave={() => setOver(false)}
-        onDrop={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          setOver(false);
-          const f = e.dataTransfer?.files[0];
-          if (f) props.onFile(f);
-        }}
-      >
-        {props.busy ? <span class="spinner" /> : <Icon name="upload" size={28} />}
-        <strong>{props.busy ? 'Importing…' : 'Drag a .zip here or click to choose'}</strong>
-        <span class="muted small">
-          Works with Overleaf “Download → Source” zips, arXiv sources, or any LaTeX/Typst folder. The main document and
-          TeX engine are detected automatically.
-        </span>
-        <input ref={input} type="file" accept=".zip,application/zip" hidden onChange={(e) => e.currentTarget.files?.[0] && props.onFile(e.currentTarget.files[0])} />
-      </div>
+    <Modal title="Rename project" onClose={props.onClose}>
+      <form class="stack" onSubmit={submit}>
+        <input autoFocus required maxLength={150} aria-label="Project name" value={name} onInput={(e) => setName(e.currentTarget.value)} />
+        <div class="row end">
+          <button type="button" class="btn" onClick={props.onClose}>Cancel</button>
+          <button class="btn primary">Rename</button>
+        </div>
+      </form>
     </Modal>
   );
 }
 
-function ImportGitModal(props: { onClose: () => void }) {
-  const [name, setName] = useState('');
-  const [url, setUrl] = useState('');
-  const [username, setUsername] = useState('');
-  const [token, setToken] = useState('');
-  const [branch, setBranch] = useState('');
+/** The confirmation for everything that cannot be undone: deleting owned projects and leaving shared ones. */
+function DestroyModal(props: { projects: DashProject[]; userId: number; onClose: () => void; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
-  const overleaf = url.includes('git.overleaf.com');
-  const submit = async (e: Event) => {
-    e.preventDefault();
+  const owned = props.projects.filter((p) => p.role === 'owner');
+  const others = props.projects.filter((p) => p.role !== 'owner');
+  const names = (ps: DashProject[]) => (
+    <ul class="destroy-list">
+      {ps.map((p) => <li key={p.id}><strong>{p.name}</strong>{p.role === 'owner' && p.collaborators > 0 && <span class="muted"> · also used by {p.collaborators} other{p.collaborators === 1 ? '' : 's'}</span>}</li>)}
+    </ul>
+  );
+  const run = async () => {
     setBusy(true);
-    try {
-      const r = await post<{ id: string; mainFile: string; compiler: string; branch: string }>('/api/projects/import/git', {
-        name,
-        url: url.trim(),
-        username,
-        token,
-        branch,
-      });
-      toast(`Imported branch ${r.branch} · main document ${r.mainFile} · ${r.compiler}`, 'success');
-      location.hash = `#/project/${r.id}`;
-    } catch (err: any) {
-      toast(err.message, 'error');
-      setBusy(false);
+    let failed = '';
+    for (const p of props.projects) {
+      try {
+        // Leaving goes through the member list, so it can never delete a project whose ownership just changed.
+        if (p.role === 'owner') await del(`/api/projects/${p.id}`);
+        else await del(`/api/projects/${p.id}/members/${props.userId}`);
+      } catch (e: any) {
+        failed = `${p.name}: ${e.message}`;
+      }
     }
+    if (failed) toast(failed, 'error');
+    props.onDone();
+    props.onClose();
   };
   return (
-    <Modal title="Import from Overleaf or git" onClose={props.onClose}>
-      <form onSubmit={submit} class="stack" autocomplete="off">
-        <p class="muted small">
-          Clones the repository, so this project and the remote share one history and <strong>Git → Sync</strong> just pulls and pushes. For
-          Overleaf, copy the URL from the project's Menu → Git and create a token under Account settings → Git integration.
-        </p>
-        <input autoFocus required placeholder="https://git.overleaf.com/<project id>" value={url} onInput={(e) => setUrl(e.currentTarget.value)} />
-        <div class="row">
-          <input style={{ width: '140px' }} placeholder={overleaf ? 'git' : 'username (git)'} value={username} onInput={(e) => setUsername(e.currentTarget.value)} />
-          <input class="grow" type="password" autocomplete="new-password" placeholder="Access token (stored encrypted)" value={token} onInput={(e) => setToken(e.currentTarget.value)} />
-        </div>
-        <div class="row">
-          <input class="grow" placeholder={overleaf ? 'Project name (default: Overleaf project)' : 'Project name (default: repository name)'} value={name} onInput={(e) => setName(e.currentTarget.value)} />
-          <input style={{ width: '120px' }} placeholder="branch (auto)" value={branch} onInput={(e) => setBranch(e.currentTarget.value)} />
-        </div>
+    <Modal title={owned.length ? 'Delete forever?' : 'Leave project?'} onClose={props.onClose}>
+      <div class="stack">
+        {owned.length > 0 && (
+          <div>
+            Deletes the files, the history and the chat <strong>for everyone</strong>. This cannot be undone.
+            {names(owned)}
+          </div>
+        )}
+        {others.length > 0 && (
+          <div>
+            You will lose access to {others.length === 1 ? 'this project' : 'these projects'}; the owner and other members keep it.
+            {names(others)}
+          </div>
+        )}
         <div class="row end">
-          <button type="button" class="btn" onClick={props.onClose}>Cancel</button>
-          <button class="btn primary" disabled={busy || !url.trim()}>{busy ? 'Cloning…' : 'Import'}</button>
+          <button class="btn" onClick={props.onClose}>Cancel</button>
+          <button class="btn danger solid" disabled={busy} onClick={run}>{owned.length ? 'Delete forever' : 'Leave'}</button>
         </div>
-      </form>
+      </div>
     </Modal>
   );
 }
