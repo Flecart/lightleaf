@@ -314,6 +314,7 @@ pub async fn rename(
             )
         })
         .await?;
+    crate::comments::renamed(&state, &id, &from, &to).await?;
     if let Some(room) = state.hub.get(&id) {
         room.broadcast_json(json!({ "type": "renamed", "from": from, "to": to }));
     }

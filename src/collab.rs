@@ -9,6 +9,7 @@
 
 use crate::{
     auth::{User, user_from_session},
+    comment_anchors::{LiveAnchors, Row},
     error::{AppError, AppResult},
     state::{Role, SharedState},
     util::{is_text, join_safe, now},
@@ -89,6 +90,7 @@ pub struct Room {
     pub id: String,
     root: PathBuf,
     inner: Mutex<RoomInner>,
+    pub comments: crate::comments::RoomComments,
 }
 
 #[derive(Default)]
@@ -114,6 +116,7 @@ struct DocEntry {
     dirty: bool,
     subscribers: HashSet<u64>,
     idle_since: Instant,
+    anchors: LiveAnchors,
 }
 
 impl DocEntry {
@@ -134,11 +137,21 @@ impl DocEntry {
             dirty: false,
             subscribers: HashSet::new(),
             idle_since: Instant::now(),
+            anchors: LiveAnchors::default(),
         }
     }
 
     fn content(&self) -> String {
         self.text.get_string(&self.doc.transact())
+    }
+
+    /// [`Self::replace_content`] that keeps the comments on their text.
+    fn replace_tracked(&mut self, new: &str) -> (Option<Vec<u8>>, Vec<Row>) {
+        self.anchors
+            .snapshot(&self.doc, &self.text, &self.content());
+        let update = self.replace_content(new);
+        let rows = self.anchors.after_replace(&self.doc, &self.text, new);
+        (update, rows)
     }
 
     /// Replaces the document text with `new` using a minimal single-range edit and
@@ -218,6 +231,7 @@ impl Hub {
                     id: id.to_string(),
                     root,
                     inner: Mutex::new(RoomInner::default()),
+                    comments: Default::default(),
                 })
             })
             .clone()
@@ -276,6 +290,17 @@ impl Room {
         }
     }
 
+    /// Runs `f` on an open document and its comment anchors; `None` when it is not loaded.
+    pub fn with_doc<R>(
+        &self,
+        path: &str,
+        f: impl FnOnce(&Doc, &TextRef, &mut LiveAnchors) -> R,
+    ) -> Option<R> {
+        let mut inner = self.inner.lock().unwrap();
+        let d = inner.docs.get_mut(path)?;
+        Some(f(&d.doc, &d.text, &mut d.anchors))
+    }
+
     pub fn broadcast_json(&self, v: serde_json::Value) {
         self.broadcast(json_msg(v), None);
     }
@@ -301,7 +326,10 @@ impl Room {
             .filter(|(_, d)| d.dirty)
             .map(|(p, d)| {
                 d.dirty = false;
-                (p.clone(), d.content())
+                let content = d.content();
+                let (rows, changed) = d.anchors.snapshot(&d.doc, &d.text, &content);
+                self.comments.queue(p, rows, changed);
+                (p.clone(), content)
             })
             .collect()
     }
@@ -317,6 +345,7 @@ impl Room {
                 }
             }
         }
+        crate::comments::announce_changes(self);
         Ok(())
     }
 
@@ -343,9 +372,9 @@ impl Room {
                     None => gone = true,
                     Some(bytes) => {
                         let s = String::from_utf8_lossy(&bytes);
-                        out = entry
-                            .replace_content(&s)
-                            .map(|u| (u, entry.subscribers.clone()));
+                        let (update, rows) = entry.replace_tracked(&s);
+                        out = update.map(|u| (u, entry.subscribers.clone()));
+                        self.comments.queue(&path, rows, out.is_some());
                         entry.dirty = false;
                     }
                 }
@@ -362,6 +391,7 @@ impl Room {
                 }
             }
         }
+        crate::comments::announce_changes(self);
         self.broadcast_json(json!({ "type": "tree" }));
     }
 
@@ -522,6 +552,7 @@ pub fn spawn_flusher(state: SharedState) {
                     let _g = lock.lock().await;
                     let _ = room.flush_locked().await;
                 }
+                crate::comments::persist(&state, &room).await;
                 if room.evict_idle() {
                     let mut rooms = state.hub.rooms.lock().unwrap();
                     // keep: Re-check under the hub lock so we never drop a room someone just joined.
@@ -541,6 +572,7 @@ pub async fn flush_all(state: &SharedState) {
         let lock = state.project_lock(&room.id);
         let _g = lock.lock().await;
         let _ = room.flush_locked().await;
+        crate::comments::persist(state, &room).await;
     }
 }
 
@@ -642,9 +674,17 @@ async fn client_loop(
                                 _ => None,
                             }
                         };
+                        let stored = if loaded {
+                            Vec::new()
+                        } else {
+                            crate::comments::stored(&state, &room, &path).await
+                        };
                         match room.join(cid, &path, payload, disk) {
                             Ok(m) => {
                                 tx.send(m);
+                                if let Some(v) = crate::comments::on_join(&room, &path, stored) {
+                                    tx.send(json_msg(v));
+                                }
                             }
                             Err(e) => {
                                 tx.send(json_msg(

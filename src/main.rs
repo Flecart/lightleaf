@@ -7,6 +7,7 @@ mod bibtex;
 mod cli;
 mod collab;
 mod comment_anchors;
+mod comments;
 mod compile;
 mod compile_control;
 mod config;
@@ -163,6 +164,26 @@ async fn main() -> anyhow::Result<()> {
             delete(projects::remove_member),
         )
         .route("/projects/{id}/chat", get(projects::chat_history))
+        .route(
+            "/projects/{id}/comments",
+            get(comments::list).post(comments::create),
+        )
+        .route(
+            "/projects/{id}/comments/{tid}",
+            axum::routing::patch(comments::resolve).delete(comments::remove),
+        )
+        .route(
+            "/projects/{id}/comments/{tid}/anchor",
+            put(comments::reattach),
+        )
+        .route(
+            "/projects/{id}/comments/{tid}/messages",
+            post(comments::reply),
+        )
+        .route(
+            "/projects/{id}/comments/{tid}/messages/{mid}",
+            axum::routing::patch(comments::edit_message).delete(comments::delete_message),
+        )
         .route("/me/notifications", get(notifications::list))
         .route("/me/notifications/read", post(notifications::mark_read))
         .route("/projects/{id}/tree", get(files::tree))
