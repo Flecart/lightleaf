@@ -14,6 +14,7 @@ mod files;
 mod git;
 mod markdown;
 mod metrics;
+mod outputs;
 mod overleaf;
 mod prefs;
 mod projects;
@@ -169,6 +170,8 @@ async fn main() -> anyhow::Result<()> {
         .route("/projects/{id}/compile", post(compile::compile))
         .route("/projects/{id}/compile/stop", post(compile_control::stop))
         .route("/projects/{id}/output/{name}", get(compile::output))
+        .route("/projects/{id}/outputs", get(outputs::list))
+        .route("/projects/{id}/outputs/file", get(outputs::download))
         .route("/projects/{id}/markdown", get(markdown::page))
         .route("/projects/{id}/embed/{token}/{*path}", get(files::embed))
         .route("/projects/{id}/synctex/pdf", get(compile::synctex_from_pdf))
