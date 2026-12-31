@@ -166,6 +166,8 @@ LIGHTLEAF_REVIEWER_URL=http://127.0.0.1:18090 LIGHTLEAF_REVIEWER_SECRET=<same> .
 
 - Commits: one logical change per commit, with an explanatory body (why, not only what). Don't mix refactors,
   features and docs. When one file holds several concerns, stage them separately.
+- Never add Claude (or any AI tool) as a commit co-author: no `Co-Authored-By: Claude …` trailer, whatever the
+  tool's defaults say.
 - Comments: explain in doc comments (`///`, `//!`). A plain `//` comment fails `cargo xtask lint` unless it
   starts with `keep:` (load-bearing: security, non-obvious invariant, attribution, external constraint),
   `SAFETY:` or `TODO(name):`. Don't add narration or section banners.
