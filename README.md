@@ -57,8 +57,9 @@ memory, and a small VPS or a Raspberry Pi is enough to run it.
   paragraphs and full screen.
 - **Real-time collaboration** — conflict-free editing with [Yjs](https://yjs.dev) CRDTs (server side: [`yrs`](https://github.com/y-crdt/y-crdt)), live cursors and selections, presence avatars, project chat.
 - **LaTeX** — [folio](https://github.com/flecart/folio), a LaTeX compiler written in Rust and the default for new
-  projects. It writes SyncTeX for PDF ↔ source jumps (see SyncTeX below), also for documents it hands
-  to its pdflatex fallback. `pdflatex` is still
+  projects. It writes SyncTeX for PDF ↔ source jumps (see SyncTeX below). When folio cannot typeset
+  a document, the compile fails and tells you to switch the project to pdflatex; Lightleaf never switches engines by
+  itself. (On a server without pdflatex, folio's approximate PDF is shown instead.) `pdflatex` is still
   available (through `latexmk` when installed, otherwise an automatic bibtex/biber/makeindex rerun pipeline), but
   every pdflatex compile carries a warning to switch to folio. XeLaTeX, LuaLaTeX and Tectonic are **not supported**:
   imported projects that ask for them get folio (or pdflatex) and an "incompatible" note, and a project still set to one
@@ -211,7 +212,7 @@ docker compose --profile https up -d --build
 This starts a bundled Caddy proxy on ports 80/443 that fetches Let's Encrypt certificates and proxies WebSockets.
 
 **What the image contains:** Lightleaf, git, Typst and folio (about 525 MB). Documents that folio cannot compile
-natively need pdflatex: set `LIGHTLEAF_TEXLIVE=true` in `.env` and run `docker compose up -d --build` to add TeX Live
+need pdflatex, chosen in the project's settings: set `LIGHTLEAF_TEXLIVE=true` in `.env` and run `docker compose up -d --build` to add TeX Live
 (recommended + extra + science + recommended fonts + XeLaTeX/LuaLaTeX + biber + latexmk; about 1.5 GB). folio is
 published for amd64 only, so arm64 images always contain TeX Live instead. To choose the TeX packages yourself:
 

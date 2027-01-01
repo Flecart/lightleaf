@@ -532,10 +532,13 @@ pub(crate) async fn compile_pdflatex(
 }
 
 /// Compiles with folio (<https://github.com/flecart/folio>), a LaTeX compiler written in Rust.
-/// Folio handles bibliographies in process and writes SyncTeX with `--synctex`, natively or by
-/// passing it to its fallback engine; [`compile`] still checks for the file. Documents that use
-/// constructs folio does not support are handed to that engine by folio itself
-/// (`--fallback=auto`), which leaves an ordinary TeX log next to the PDF.
+/// Folio handles bibliographies in process and writes SyncTeX with `--synctex`; [`compile`] still
+/// checks for the file.
+///
+/// Folio never hands the document to pdflatex here (`--fallback=never`): which engine runs is the
+/// user's choice. On its own that flag makes folio write an approximate PDF and report success, so
+/// where pdflatex is installed, a document folio would have handed over fails with an error that
+/// says to switch. Without pdflatex there is nothing to switch to, and the approximation stays.
 async fn compile_folio(
     state: &SharedState,
     dir: &FsPath,
@@ -544,13 +547,14 @@ async fn compile_folio(
 ) -> std::io::Result<(String, bool, Vec<Issue>)> {
     let s = stem(main);
     // keep: Outputs of an earlier run with another engine would be mistaken for this run's:
-    // a stale .log for slimtex's, a stale .synctex.gz for a PDF it does not describe.
+    // a stale .log listed as its output, a stale .synctex.gz for a PDF it does not describe.
     for ext in ["log", "synctex.gz"] {
         let _ = tokio::fs::remove_file(dir.join(format!("{s}.{ext}"))).await;
     }
     let argv = [
         "folio",
         "--color=never",
+        "--fallback=never",
         "--synctex",
         "-o",
         &format!("{s}.pdf"),
@@ -560,12 +564,60 @@ async fn compile_folio(
     let r = run(state, dir, &argv, budget).await?;
     let mut issues = parse_folio(&r.output);
     let mut log = r.output;
-    if let Ok(tex) = std::fs::read_to_string(dir.join(format!("{s}.log"))) {
-        issues.extend(parse_latex_log(&tex));
-        log.push('\n');
-        log.push_str(&tex);
+    if !r.timed_out && tools().compilers.contains(&"pdflatex") {
+        let source = tokio::fs::read(dir.join(main)).await.unwrap_or_default();
+        let plain = !has_documentclass(&String::from_utf8_lossy(&source));
+        if let Some(issue) = folio_unsupported(&log, plain) {
+            for ext in ["pdf", "synctex.gz"] {
+                let _ = tokio::fs::remove_file(dir.join(format!("{s}.{ext}"))).await;
+            }
+            log.push_str(&format!("\n[Lightleaf] {}\n", issue.message));
+            issues.insert(0, issue);
+        }
     }
     Ok((log, r.timed_out, issues))
+}
+
+/// The error for a document outside folio's language, or `None` if folio can typeset it. The
+/// conditions are those on which folio's `--fallback=auto` runs pdflatex: no `\documentclass` in
+/// the main file (`plain`), an unsupported construct (`W0101` to `W0112`) or class (`W0114`),
+/// or text but no page (`E0902`).
+/// `W0113`, a construct skipped inside a package, is not one of them.
+fn folio_unsupported(output: &str, plain: bool) -> Option<Issue> {
+    let mut reasons: Vec<&str> = Vec::new();
+    if plain {
+        reasons.push("the main file has no \\documentclass");
+    }
+    for l in output.lines() {
+        let Some((code, msg)) = l.split_once('[').and_then(|(_, l)| l.split_once("]: ")) else {
+            continue;
+        };
+        let unsupported = l.starts_with("warning[W")
+            && matches!(code[1..].parse(), Ok(101..=112 | 114))
+            || l.starts_with("error[E0902]: ");
+        if unsupported && !reasons.contains(&msg) {
+            reasons.push(msg);
+        }
+    }
+    if reasons.is_empty() {
+        return None;
+    }
+    let more = match reasons.len().saturating_sub(3) {
+        0 => String::new(),
+        n => format!("; and {n} more"),
+    };
+    reasons.truncate(3);
+    Some(Issue {
+        level: "error",
+        file: None,
+        line: None,
+        message: format!(
+            "folio cannot typeset this document. To compile it, switch the project to pdflatex \
+             (project menu → Settings → Compiler). Reason: {}{more}",
+            reasons.join("; ")
+        ),
+        context: String::new(),
+    })
 }
 
 /// One LaTeX run outside the normal compile flow (marked-up PDFs, `history/pdf.rs`).
@@ -1033,7 +1085,7 @@ pub async fn compile(
         "synctex": tools().synctex
             && match compiler.as_str() {
                 "typst" => false,
-                // keep: folio writes it natively and via its fallback engine, but check, don't assume
+                // keep: a document folio cannot typeset has none
                 "folio" => build.join(format!("{s}.synctex.gz")).exists(),
                 _ => true,
             },
@@ -1385,7 +1437,7 @@ mod tests {
     #[test]
     fn parses_folio() {
         let out = "\
-note: compiling `main.tex` with slimtex (--fallback=auto) because it uses constructs
+note: an informational line
 error[E0103]: `\\end{enumerate}` closes `\\begin{itemize}`
  --> ./main.tex:12:24
   |
@@ -1410,5 +1462,30 @@ main.tex: 2 error(s), 1 warning(s)
         assert_eq!(is[1].message, "unknown package `foo`; ignored");
         assert_eq!(is[2].level, "error");
         assert!(is[2].message.starts_with("cannot read"));
+    }
+
+    #[test]
+    fn folio_reports_documents_it_cannot_typeset() {
+        let out = "\
+warning[W0101]: `\\catcode` is not supported (catcode change)
+ --> main.tex:3:1
+warning[W0101]: `\\catcode` is not supported (catcode change)
+ --> main.tex:4:1
+warning[W0114]: document class `foo` has no native module
+";
+        let issue = folio_unsupported(out, false).unwrap();
+        assert_eq!(issue.level, "error");
+        assert!(issue.message.contains("switch the project to pdflatex"));
+        assert_eq!(issue.message.matches("catcode change").count(), 1);
+        assert!(issue.message.contains("class `foo`"));
+
+        let fine = "\
+warning[W0001]: unknown command `\\x`
+warning[W0113]: skipped a construct of package `p`
+error[E0103]: mismatched
+";
+        assert!(folio_unsupported(fine, false).is_none());
+        assert!(folio_unsupported("", true).is_some());
+        assert!(folio_unsupported("error[E0902]: no page", false).is_some());
     }
 }
