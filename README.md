@@ -234,6 +234,11 @@ docker compose stop lightleaf && tar czf lightleaf-backup.tgz -C data . && docke
 **Upgrading:** `git pull && docker compose up -d --build`. Pushing a `v*` tag also publishes a multi-arch
 (amd64/arm64) image to GHCR through `.github/workflows/docker.yml`.
 
+**Which version is running?** The user menu (top right) ends with the version and, if the build recorded it, the git
+commit. The commit links to GitHub's list of newer commits; an empty list means you are up to date. `lightleaf --version`
+prints the same. To record the commit, set `LIGHTLEAF_REVISION=$(git rev-parse HEAD)` in the environment of
+`cargo build`, or pass it as a Docker build argument: `docker compose build --build-arg LIGHTLEAF_REVISION=$(git rev-parse HEAD)`.
+
 ### Bare metal
 
 Requirements: `git`, and whichever compilers you want (`folio`, `pdflatex`, `latexmk`, `typst`, `synctex`). Lightleaf detects them on start-up

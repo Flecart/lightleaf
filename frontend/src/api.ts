@@ -103,6 +103,8 @@ export interface PublicConfig {
   /** The optional AI review service is configured. */
   reviewer: boolean;
   version: string;
+  /** The git commit the server was built from, if the build recorded it. */
+  revision: string | null;
 }
 
 export function timeAgo(secs: number): string {

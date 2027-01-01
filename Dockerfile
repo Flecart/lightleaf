@@ -32,8 +32,11 @@ RUN mkdir -p src frontend/dist reviewer/src xtask/src && echo 'fn main() {}' > s
  && rm -rf src target/release/deps/lightleaf* target/release/lightleaf*
 COPY src ./src
 COPY --from=web /web/dist ./frontend/dist
+# The git commit, shown in the user menu: --build-arg LIGHTLEAF_REVISION=$(git rev-parse HEAD)
+ARG LIGHTLEAF_REVISION
 # COPY keeps host mtimes, older than the stub build above; without the touch cargo keeps the stub binary.
-RUN touch src/main.rs && cargo build --release && cp target/release/lightleaf /lightleaf
+RUN touch src/main.rs && if [ -z "$LIGHTLEAF_REVISION" ]; then unset LIGHTLEAF_REVISION; fi \
+ && cargo build --release && cp target/release/lightleaf /lightleaf
 
 # ---- runtime -----------------------------------------------------------------------------
 FROM debian:bookworm-slim

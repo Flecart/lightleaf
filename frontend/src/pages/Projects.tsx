@@ -151,7 +151,7 @@ export function ProjectsPage(props: { user: User; config: PublicConfig; onLogout
       onDrop={onDrop}
     >
       <TopBar>
-        <UserMenu user={props.user} sourceUrl={props.config.sourceUrl} onLogout={props.onLogout} />
+        <UserMenu user={props.user} config={props.config} onLogout={props.onLogout} />
       </TopBar>
       <div class="dashboard">
         <aside class="dash-side">

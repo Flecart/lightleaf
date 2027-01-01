@@ -1,5 +1,9 @@
 use std::path::PathBuf;
 
+/// The git commit this binary was built from: `LIGHTLEAF_REVISION` in the environment of
+/// `cargo build`, or `None` if the build did not set it.
+pub const REVISION: Option<&str> = option_env!("LIGHTLEAF_REVISION");
+
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Signup {
     /// Anyone can register.

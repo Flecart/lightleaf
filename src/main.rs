@@ -63,7 +63,10 @@ async fn main() -> anyhow::Result<()> {
         return Ok(());
     }
     if matches!(command, Some("--version" | "-V")) {
-        println!("lightleaf {}", env!("CARGO_PKG_VERSION"));
+        match config::REVISION {
+            Some(rev) => println!("lightleaf {} ({rev})", env!("CARGO_PKG_VERSION")),
+            None => println!("lightleaf {}", env!("CARGO_PKG_VERSION")),
+        }
         return Ok(());
     }
 

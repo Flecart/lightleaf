@@ -13,6 +13,21 @@ test('logs in through the form and rejects a wrong password', async ({ page }) =
   await expect(page.getByRole('button', { name: 'New Project' })).toBeVisible();
 });
 
+test('shows the running version in the user menu', async ({ page }) => {
+  await login(page);
+  const config = await (await page.request.get('/api/config')).json();
+  await page.goto('/#/');
+  await page.locator('.user-btn').click();
+  const label = page.locator('.menu .menu-label', { hasText: `Version ${config.version}` });
+  await expect(label).toBeVisible();
+  const commit = label.getByRole('link');
+  await expect(commit).toHaveCount(config.revision ? 1 : 0);
+  if (config.revision) {
+    await expect(commit).toHaveText(config.revision.slice(0, 7));
+    await expect(commit).toHaveAttribute('href', `${config.sourceUrl}/compare/${config.revision}...main`);
+  }
+});
+
 for (const [template, compiler] of [
   ['latex', null],
   ['typst', 'typst'],
